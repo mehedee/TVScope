@@ -167,21 +167,19 @@ struct MemoryView: View {
                     StatTile(title: "Usable RAM", value: fmt(total / 1024, " GB", 2), caption: "Installed RAM minus what the video and tuner hardware reserve", symbol: "memorychip.fill", tint: Tint.memory)
                     StatTile(title: "Available", value: fmt(avail, " MB", 0), caption: "Free now plus memory Android can reclaim instantly", symbol: "checkmark.circle.fill", tint: Tint.good)
                     StatTile(title: "In use", value: fmt(v["Used MiB"], " MB", 0), caption: fmt(v["Memory"], "% of usable RAM", 0), symbol: "chart.pie.fill", tint: Tint.level(v["Memory"]))
-                    StatTile(title: "Compressed swap", value: fmt(v["Swap"], "% full", 0), caption: "of " + fmt(v["Swap MiB"], " MB", 0) + " zRAM", symbol: "arrow.triangle.2.circlepath", tint: Tint.level(v["Swap"], warn: 85, bad: 97))
+                    StatTile(title: "Memory paging", value: paging(v), caption: fmt(v["Swap MiB"], " MB", 0) + " compressed swap, " + fmt(v["Swap"], "% used", 0) + " (normal when full)", symbol: "arrow.triangle.2.circlepath", tint: (v["Swap in/s"] ?? 0) + (v["Swap out/s"] ?? 0) > 1500 ? Tint.warn : Tint.network)
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     SectionTitle(title: "Available memory", subtitle: "MB")
                     TrendChart(history: m.history, keys: [("Available MiB", Tint.memory)], height: 170, unit: "")
+                    let parts = memoryParts(v, total: total, avail: avail)
                     GeometryReader { g in
-                        let used = total > 0 ? (total - avail) / total : 0
                         HStack(spacing: 2) {
-                            RoundedRectangle(cornerRadius: 5).fill(Tint.memory).frame(width: g.size.width * used)
-                            RoundedRectangle(cornerRadius: 5).fill(Tint.good.opacity(0.6))
+                            ForEach(parts, id: \.0) { p in RoundedRectangle(cornerRadius: 5).fill(p.2).frame(width: max(g.size.width * p.1 / max(total, 1) - 2, 0)) }
                         }
                     }.frame(height: 12)
                     HStack {
-                        Label("In use " + fmt(total - avail, " MB", 0), systemImage: "circle.fill").foregroundStyle(Tint.memory)
-                        Label("Available " + fmt(avail, " MB", 0), systemImage: "circle.fill").foregroundStyle(Tint.good)
+                        ForEach(parts, id: \.0) { p in Label(p.0 + " " + fmt(p.1, " MB", 0), systemImage: "circle.fill").foregroundStyle(p.2) }
                     }.font(.caption).labelStyle(DotLabel())
                 }.card()
                 VStack(alignment: .leading, spacing: 8) {
@@ -200,6 +198,19 @@ struct MemoryView: View {
                 }.card()
             }.padding(.bottom, 20)
         }
+    }
+    /// Splits RAM into apps in use, idle (reclaimable) apps, Android & hardware, and free.
+    func memoryParts(_ v: [String: Double], total: Double, avail: Double) -> [(String, Double, Color)] {
+        guard let apps = v["Apps MiB"] else { return [("In use", total - avail, Tint.memory), ("Available", avail, Tint.good.opacity(0.6))] }
+        let cached = v["Cached apps MiB"] ?? 0, system = v["System MiB"] ?? 0
+        let free = max(total - apps - cached - system, 0)
+        return [("Apps in use", apps, Tint.memory), ("Idle apps (reclaimable)", cached, Tint.good.opacity(0.75)),
+                ("Android & hardware", system, Tint.cpu), ("Free", free, Color.gray)]
+    }
+    func paging(_ v: [String: Double]) -> String {
+        guard let i = v["Swap in/s"], let o = v["Swap out/s"] else { return "Measuring…" }
+        let total = i + o
+        return total < 50 ? "Calm" : total < 1500 ? "Light · \(Int(total))/s" : "Heavy · \(Int(total))/s"
     }
     static func explain(_ g: String) -> String {
         ["Native": "System services", "System": "Android core", "Persistent": "Always-on apps", "Persistent Service": "Always-on services",

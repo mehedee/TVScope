@@ -19,8 +19,13 @@ struct AppInfo: Identifiable, Hashable {
     var cpu = 0.0
 
     var name: String { AppInfo.friendlyName(package) }
-    var category: String { !system ? "Your app" : package.hasPrefix("com.sony.") ? "Sony app" : "System app" }
-    var kind: String { !installedForUser ? "Removed for user" : disabled ? "Disabled" : system ? (package.hasPrefix("com.sony.") ? "Sony" : "System") : "Installed" }
+    var category: String { !system ? "Your app" : vendor.map { "\($0) app" } ?? "System app" }
+    var kind: String { !installedForUser ? "Removed for user" : disabled ? "Disabled" : system ? (vendor ?? "System") : "Installed" }
+    /// TV maker that ships this system package, when recognisable.
+    var vendor: String? { AppInfo.vendors.first { package.hasPrefix($0.0) }?.1 }
+    static let vendors = [("com.sony.", "Sony"), ("com.hisense.", "Hisense"), ("com.jamdeo.", "Hisense"), ("com.tcl.", "TCL"), ("com.haier.", "Haier"),
+                          ("com.xiaomi.", "Xiaomi"), ("com.mitv.", "Xiaomi"), ("com.philips.", "Philips"), ("com.tpvision.", "Philips"),
+                          ("com.nvidia.", "NVIDIA"), ("com.amazon.tv.", "Amazon"), ("com.sharp.", "Sharp"), ("com.skyworth.", "Skyworth"), ("com.changhong.", "Changhong")]
     var source: String {
         switch installer {
         case "com.android.vending": "Google Play"
@@ -69,7 +74,7 @@ struct AppInfo: Identifiable, Hashable {
 }
 
 extension Report {
-    var apps: [AppInfo] {
+    func computeApps() -> [AppInfo] {
         let disabled = Set(self["disabled"].lines.map { $0.replacingOccurrences(of: "package:", with: "") })
         let system = Set(self["system"].lines.map { $0.replacingOccurrences(of: "package:", with: "") })
         let launch = Set(self["launch"].lines)
@@ -133,7 +138,7 @@ struct MemoryCandidate: Identifiable {
 extension Report {
     /// Groups app processes by package and classifies them using Android's own OOM class.
     /// Recommended: cached user apps. Review: other cached apps, or the previous app. Everything else is protected.
-    var memoryPlan: [MemoryCandidate] {
+    func computeMemoryPlan() -> [MemoryCandidate] {
         var byPackage = [String: [TaskRow]]()
         for row in processes where row.uid >= 10000 && row.pss != nil && row.name.packagePart.isPackage {
             byPackage[row.name.packagePart, default: []].append(row)

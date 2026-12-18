@@ -217,9 +217,10 @@ final class MonitorTests:XCTestCase {
     }
     @MainActor func testLiveSession() async throws {
         guard ProcessInfo.processInfo.environment["TV_LIVE"]=="1" else {throw XCTSkip("Requires Sony")}
-        let m=Monitor()
+        let fleet=Fleet.shared
+        await fleet.list(auto:true)
+        let m=fleet.current
         defer {m.end()}
-        await m.list(auto:true)
         for _ in 0..<45 {
             if m.history.count>=3 {break}
             try await Task.sleep(for:.milliseconds(500))

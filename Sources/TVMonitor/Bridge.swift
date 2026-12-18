@@ -59,6 +59,26 @@ struct Bridge {
         }.value
     }
 
+    /// Binary-safe variant for screenshots.
+    static func runData(_ args: [String], timeout seconds: Double = 30) async throws -> Data {
+        try await Task.detached(priority: .utility) {
+            guard let binary else { throw Failure("ADB is missing from TV-Monitor.app. Reinstall the app.") }
+            let process = Process(), output = Pipe()
+            process.executableURL = URL(fileURLWithPath: binary)
+            process.arguments = args
+            process.standardOutput = output
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            let timeout = DispatchWorkItem { if process.isRunning { process.terminate() } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: timeout)
+            defer { timeout.cancel() }
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else { throw Failure("The TV didn't return a screen capture.") }
+            return data
+        }.value
+    }
+
     let target: String
     func shell(_ cmd: String) async throws -> String {
         try await Self.run(["-t", target, "shell", cmd])
@@ -72,9 +92,13 @@ struct Bridge {
     echo @ram; head -17 /proc/meminfo
     echo @net; grep -E 'wlan0:|eth0:' /proc/net/dev
     echo @clock; cat /sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq 2>/dev/null || true
-    echo @wifi; cmd wifi status | grep -oE '(RSSI|Link speed|Tx Link speed|Frequency|Supplicant state|Wi-Fi standard): [^,]+'
+    \(wifi)
+    echo @wifi; echo "$W" | grep -oE '(RSSI|Link speed|Tx Link speed|Frequency|Supplicant state|Wi-Fi standard): [^,]+'
     echo @power; dumpsys power | grep -E 'mWakefulness=|Wake Locks: size=|mScreenOffTimeoutSetting='
+    echo @vmstat; grep -E '^(pswpin|pswpout) ' /proc/vmstat
     """
+    /// Android 11+ has `cmd wifi status`; Android 9/10 report the same fields in `dumpsys wifi`.
+    static let wifi = #"W=$(cmd wifi status 2>/dev/null); case "$W" in *RSSI*) ;; *) W=$(dumpsys wifi | grep -m1 'mWifiInfo');; esac"#
     static let tasks = """
     echo @ps; ps -A -o PID,UID,RSS,NI,STAT,NAME
     echo @top; top -b -n 1 -m 60 -o PID,%CPU,RES,S,NAME -s 2
@@ -88,9 +112,10 @@ struct Bridge {
     """
     static let detail = """
     echo @pss; dumpsys meminfo --oom | awk '/Total PSS by OOM adjustment:/{on=1;next} /^Total PSS by category:/{on=0} on&&/K: /'
-    echo @ssid; cmd wifi status | sed -n 's/.*SSID: "\\(.*\\)", BSSID:.*/\\1/p' | head -1
-    echo @wake; cmd wifi status | grep -oE 'MAC: [0-9a-fA-F:]+' | head -1 | cut -d' ' -f2
-    echo @wifistats; cmd wifi status | grep -E '^(successful|retried|lost)(Tx|Rx)Packets: '
+    \(wifi)
+    echo @ssid; echo "$W" | sed -n 's/.*SSID: "\\(.*\\)", BSSID:.*/\\1/p' | head -1
+    echo @wake; echo "$W" | grep -oE 'MAC: [0-9a-fA-F:]+' | head -1 | cut -d' ' -f2
+    echo @wifistats; cmd wifi status 2>/dev/null | grep -E '^(successful|retried|lost)(Tx|Rx)Packets: '
     echo @route; ip route | grep -E '^default|src' | head -3
     echo @input; dumpsys input | grep -E '^    [0-9]+: |Classes:|BatteryLevel|IsExternal:|Bus=0x0005'
     echo @bt; dumpsys bluetooth_manager | awk '/Bonded devices:/{seen=1;b=1;next} b&&NF==0{b=0} b&&NF{n++} /^  (enabled:|state:|ConnectionState:|MaxConnectedAudioDevices:|mActiveDevice:|time since enabled:)|^Profile:|Bluetooth crashed|^    (SBC|AAC|aptX|LDAC):/{if($1=="mActiveDevice:")print "A2DP active:",($2=="null"?"No":"Yes");else print} END{if(seen)print "Bonded:",n+0}'

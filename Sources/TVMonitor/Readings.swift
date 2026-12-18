@@ -56,6 +56,9 @@ struct Report {
     var lastDetails: Date?
     var taskTime: Date?
     var inventoryTime: Date?
+    /// Derived once per sample, off the main thread, so views never recompute them.
+    var apps = [AppInfo]()
+    var memoryPlan = [MemoryCandidate]()
     subscript(_ key: String) -> String { fields[key] ?? "" }
     func val(_ key: String, _ prefix: String = "") -> String {
         let value = self[key].lines.first(where: { $0.hasPrefix(prefix) }).map { String($0.dropFirst(prefix.count)).clean } ?? ""
@@ -67,6 +70,17 @@ struct Report {
         return sku == missing ? val("id", "ro.product.model:") : sku
     }
     var foreground: String { val("front") }
+    var maker: String { val("id", "ro.product.manufacturer:") }
+    /// Sony BRAVIA detection drives which BRAVIA-only sections are shown.
+    var isSony: Bool {
+        maker.localizedCaseInsensitiveContains("sony") || ["KD-", "XR-", "KJ-", "BRAVIA"].contains(where: model.hasPrefix)
+    }
+    var brandModel: String {
+        if fields["id"] == nil { return "Android TV" }
+        if isSony { return "Sony BRAVIA " + model }
+        let m = maker == missing ? "" : maker.prefix(1).uppercased() + maker.dropFirst() + " "
+        return m + model
+    }
     var home: String { self["home"].contains("/") ? self["home"].components(separatedBy: "/")[0] : missing }
     var blocked: [String] { self["blocked"].lines }
     var events: [String] { self["events"].lines.filter { $0.contains("am_") }.reversed() }
@@ -101,6 +115,20 @@ struct Report {
         if parts["packages"] != nil { inventoryTime = Date() }
         updateCounters()
         if parts["ps"] != nil || parts["pss"] != nil { taskTime = Date(); updateProcesses() }
+        else { finalize() }
+    }
+
+    /// Recomputes derived collections and the memory split. Called after every ingest.
+    mutating func finalize() {
+        apps = computeApps()
+        memoryPlan = computeMemoryPlan()
+        let appRows = processes.filter { $0.uid >= 10000 && $0.pss != nil }
+        guard !appRows.isEmpty, let used = sample.values["Used MiB"] else { return }
+        let cached = Double(appRows.filter { $0.group == "Cached" }.compactMap(\.pss).reduce(0, +)) / 1024
+        let active = Double(appRows.filter { $0.group != "Cached" }.compactMap(\.pss).reduce(0, +)) / 1024
+        sample.values["Apps MiB"] = active
+        sample.values["Cached apps MiB"] = cached
+        sample.values["System MiB"] = max(used - active - cached, 0)
     }
 
     mutating func updateCounters() {
@@ -136,6 +164,13 @@ struct Report {
         v["Cached MiB"] = mem("Cached")
         if let total = mem("MemTotal"), total > 0, let free = mem("MemAvailable") { v["Memory"] = (1 - free / total) * 100 }
         if let swap = mem("SwapTotal"), swap > 0, let free = mem("SwapFree") { v["Swap"] = (1 - free / swap) * 100; v["Swap MiB"] = swap }
+        let vm = ["pswpin", "pswpout"].map { k in self["vmstat"].lines.first { $0.hasPrefix(k + " ") }?.words.last.flatMap(Double.init) }
+        if let i = vm[0], let o = vm[1] {
+            if let old = counters["vmstat"], old.count == 2, dt > 0, i >= old[0], o >= old[1] {
+                v["Swap in/s"] = (i - old[0]) / dt; v["Swap out/s"] = (o - old[1]) / dt
+            }
+            counters["vmstat"] = [i, o]
+        }
         v["Load"] = self["load"].words.first.flatMap(Double.init)
         v["Clock MHz"] = Double(self["clock"].clean).map { $0 / 1000 }
         v["Wi-Fi"] = val("wifi", "RSSI:").words.first.flatMap(Double.init)
@@ -184,6 +219,7 @@ struct Report {
             return TaskRow(id: pid, uid: uid, rss: rss, nice: w[3], state: w[4], name: w.dropFirst(5).joined(separator: " "),
                            cpu: cpu[pid], pss: same ? pss[pid] : nil, group: same ? groups[pid] : nil)
         }
+        finalize()
     }
 
     // Deny by default. Only a user-installed, inactive main package qualifies.
@@ -195,7 +231,11 @@ struct Report {
             !self["home"].hasPrefix(name + "/") && self["media"].contains("active=") && !active.contains(name) &&
             !Self.corePrefixes.contains(where: name.hasPrefix)
     }
-    static let corePrefixes = ["android.", "com.android.", "com.sony.", "com.google.", "com.sonymobile.", "com.mediatek."]
+    /// Makers' internal packages: idle ones are "Review", never "Recommended".
+    static let corePrefixes = ["android.", "com.android.", "com.sony.", "com.google.", "com.sonymobile.", "com.mediatek.",
+        "com.hisense.", "com.hisensehitachi.", "com.jamdeo.", "com.tcl.", "com.tcl.tvos.", "com.haier.", "com.xiaomi.", "com.mitv.",
+        "com.philips.", "com.tpvision.", "com.amazon.tv.", "com.amazon.device.", "com.amazon.vizzini.", "com.realtek.", "com.amlogic.",
+        "com.nvidia.", "com.droidlogic.", "com.mstar.", "com.skyworth.", "com.sharp.", "com.changhong."]
 
     // MARK: Grouped readings for the inspector pages
     var metricGroups: [String: [String: String]] {

@@ -18,12 +18,15 @@ struct Nearby:Identifiable,Equatable {
 }
 
 extension Bridge {
-    static let identifier = #"v=$(getprop ro.serialno); case "$v" in ""|unknown|UNKNOWN|0123456789ABCDEF) echo unavailable;; *) printf '%s' "$v" | sha256sum | cut -d' ' -f1;; esac"#
-    func fingerprint() async throws -> String {
-        let id=try await shell(Self.identifier).clean
-        guard id.match("^[0-9a-f]{64}$") != nil else{throw Failure("Stable TV identity unavailable. Controls are locked.")}
-        return id
+    /// Prefers the hardware serial; falls back to Android ID on TVs that hide the serial. Output: "<sha256> <source>".
+    static let identifier = #"v=$(getprop ro.serialno); src=serial; case "$v" in ""|unknown|UNKNOWN|0123456789ABCDEF) v=$(settings get secure android_id); src=androidid;; esac; case "$v" in ""|null) echo unavailable;; *) echo "$(printf '%s' "$v" | sha256sum | cut -d' ' -f1) $src";; esac"#
+    func identify() async throws -> (String, Bool) {
+        let w = try await shell(Self.identifier).clean.words
+        guard w.count == 2, w[0].match("^[0-9a-f]{64}$") != nil else { throw Failure("Stable TV identity unavailable. Controls are locked.") }
+        // Keep serial-based fingerprints identical to 0.2 so remembered TVs and saved originals carry over.
+        return (w[1] == "serial" ? w[0] : "aid-" + w[0], w[1] == "serial")
     }
+    func fingerprint() async throws -> String { try await identify().0 }
     func verify(_ expected:String) async throws {
         guard try await fingerprint()==expected else {throw Failure("TV identity changed. Select the TV again.")}
     }

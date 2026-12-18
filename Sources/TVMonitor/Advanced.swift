@@ -1,9 +1,10 @@
 import SwiftUI
 
-struct SonyView: View {
+/// Display, HDR, HDMI and sound. BRAVIA-only rows and cards appear only on Sony TVs.
+struct DisplayView: View {
     @EnvironmentObject var m: Monitor
     var body: some View {
-        let r = m.report
+        let r = m.report, sony = r.isSony
         let hdr = r["display"].match(#"(?<=mSupportedHdrTypes=)\[[0-9, ]*\]"#) ?? ""
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -25,7 +26,7 @@ struct SonyView: View {
                 }.card()
                 VStack(alignment: .leading, spacing: 4) {
                     SectionTitle(title: "HDMI & sound")
-                    Row(label: "BRAVIA Sync", value: r.val("options", "hdmi_control_enabled:") == "1" ? "On" : "Off")
+                    Row(label: sony ? "BRAVIA Sync" : "HDMI device control (CEC)", value: r.val("options", "hdmi_control_enabled:") == "1" ? "On" : "Off")
                     Row(label: "Soundbar audio return (ARC)", value: r.val("hdmi", "mArcEstablished:") == "true" ? "Active" : "Not in use")
                     Row(label: "Soundbar controls volume", value: r.val("hdmi", "mSystemAudioActivated:") == "true" ? "Yes" : "No")
                     Row(label: "HDMI-CEC version", value: cec(r.val("hdmi", "mCecVersion:")))
@@ -33,6 +34,7 @@ struct SonyView: View {
                     Row(label: "Audio output", value: r.val("audio", "Devices:").lowercased().replacingOccurrences(of: "_", with: " "))
                     TechnicalDetails(pairs: (r["hdmi"] + "\n" + r["audio"]).lines.map { l in let p = l.split(separator: ":", maxSplits: 1); return (String(p.first ?? ""), p.count > 1 ? String(p[1]).clean : "") })
                 }.card()
+                if sony && !r["gfx"].clean.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     SectionTitle(title: "Sony TV app rendering", subtitle: "Live TV interface only")
                     ForEach(r["gfx"].lines, id: \.self) { l in
@@ -41,6 +43,7 @@ struct SonyView: View {
                     }
                     Text("These describe the Sony menu interface, not video playback smoothness.").font(.caption).foregroundStyle(.secondary)
                 }.card()
+                }
             }.padding(.bottom, 20)
         }
     }
@@ -56,7 +59,8 @@ struct SystemView: View {
                 HStack(alignment: .top, spacing: 14) {
                     VStack(alignment: .leading, spacing: 4) {
                         SectionTitle(title: "Hardware", symbol: "cpu")
-                        Row(label: "Model", value: "Sony BRAVIA " + r.model)
+                        Row(label: "Model", value: r.brandModel)
+                        if !r.maker.isEmpty && r.maker != missing { Row(label: "Maker", value: r.maker.capitalized) }
                         Row(label: "Processor", value: r.processor)
                         Row(label: "CPU", value: "\(r.cores.count) × ARM \(r.cpuCore) · \(fmt(r.maxClock, " GHz", 1))")
                         Row(label: "Graphics", value: r.gpu)
@@ -68,7 +72,7 @@ struct SystemView: View {
                         SectionTitle(title: "Software", symbol: "shippingbox")
                         Row(label: "Android", value: r.android)
                         Row(label: "Security update", value: r.val("id", "ro.build.version.security_patch:"))
-                        Row(label: "Sony build", value: r.val("id", "ro.build.version.incremental:"))
+                        Row(label: r.isSony ? "Sony build" : "Firmware build", value: r.val("id", "ro.build.version.incremental:"))
                         Row(label: "Kernel", value: r.val("kernel"))
                         Row(label: "App types", value: r.val("id", "ro.product.cpu.abilist:").replacingOccurrences(of: ",", with: ", "))
                         Row(label: "Last start", value: reboot(r.val("id", "ro.boot.bootreason:")))
@@ -78,7 +82,7 @@ struct SystemView: View {
                 HStack(alignment: .top, spacing: 14) {
                     VStack(alignment: .leading, spacing: 4) {
                         SectionTitle(title: "Sensors & power", symbol: "thermometer.medium")
-                        Row(label: "Temperature", value: v["Temperature"].map { fmt($0, " °C") } ?? "Not exposed by Sony firmware", note: "This TV's thermal service doesn't publish readings to ADB.")
+                        Row(label: "Temperature", value: v["Temperature"].map { fmt($0, " °C") } ?? "Not available on this TV", note: v["Temperature"] == nil ? "This TV doesn't publish temperature sensors to ADB. Sustained high CPU (\(fmt(v["CPU"], "%", 0)) now) and thermal warnings are the indirect heat signs." : nil)
                         Row(label: "Thermal warnings", value: Explanation.value("Thermal Status", r.val("thermal", "Thermal Status:")))
                         Row(label: "USB connections since boot", value: r.val("usb", "num_connects").replacingOccurrences(of: ":", with: "").replacingOccurrences(of: "=", with: "").clean)
                     }.card().frame(maxWidth: .infinity)

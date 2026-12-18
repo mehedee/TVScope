@@ -106,7 +106,7 @@ struct WiFiView: View {
                         Row(label: "Wi-Fi generation", value: r.wifiStandard)
                         Row(label: "Band and channel", value: r.band)
                         Row(label: "Frequency", value: r.val("wifi", "Frequency:"))
-                        Row(label: "TV address", value: m.current?.address.components(separatedBy: ":").first ?? missing)
+                        Row(label: "TV address", value: m.tv?.address.components(separatedBy: ":").first ?? missing)
                         if r.band.hasPrefix("2.4") { Label("2.4 GHz is slower and more crowded. If your router offers 5 GHz, connect the TV to it for 4K streaming.", systemImage: "lightbulb.fill").font(.callout).foregroundStyle(Tint.warn) }
                     }.card().frame(maxWidth: .infinity)
                     VStack(alignment: .leading, spacing: 6) {
