@@ -1,0 +1,7 @@
+.build/
+.swiftpm/
+dist/
+.DS_Store
+# Local engineering reports and screenshots (may contain network names); not published.
+docs/artifacts/
+*.png
