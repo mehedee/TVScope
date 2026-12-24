@@ -98,3 +98,7 @@ Scripts/build.sh                                            # dist/TV-Monitor.ap
 ```
 
 `Scripts/build.sh` finds platform-tools in the Homebrew or Android Studio location, or uses `ADB_DIR`. It also extracts App Intents metadata with `appintentsmetadataprocessor`, which SwiftPM doesn't run on its own. `-startArea "<page name>"` opens a page directly at launch.
+
+## License
+
+[MIT](LICENSE). The bundled Android Debug Bridge (adb) has its own licence, included in the app as `ADB-NOTICE.txt`.
