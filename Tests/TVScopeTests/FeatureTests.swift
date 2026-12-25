@@ -1,6 +1,6 @@
 import XCTest
 import CryptoKit
-@testable import TVMonitor
+@testable import TVScope
 
 /// 0.3 features: remote queue and gestures, link routing, file server, protocols, health, backup, APK, brands.
 final class FeatureTests: XCTestCase {
@@ -128,6 +128,20 @@ final class FeatureTests: XCTestCase {
         let der = try XCTUnwrap(SecKeyCopyExternalRepresentation(try XCTUnwrap(SecKeyCopyPublicKey(key)), nil) as Data?)
         let parts = try XCTUnwrap(rsaParts(der))
         XCTAssertEqual(parts.modulus.count, 256); XCTAssertEqual(parts.exponent, Data([1, 0, 1]))
+    }
+
+    @MainActor func testHealthFolderMovesFromOldName() throws {
+        let fm = FileManager.default, base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: base) }
+        let old = base.appendingPathComponent("TV-Monitor")
+        try fm.createDirectory(at: old, withIntermediateDirectories: true)
+        try Data("a".utf8).write(to: old.appendingPathComponent("health-x.json"))
+        let moved = HealthStore.folder(in: base).appendingPathComponent("health-x.json")
+        XCTAssertEqual(try Data(contentsOf: moved), Data("a".utf8))
+        try fm.createDirectory(at: old, withIntermediateDirectories: true)
+        try Data("b".utf8).write(to: old.appendingPathComponent("health-x.json"))
+        _ = HealthStore.folder(in: base)
+        XCTAssertEqual(try Data(contentsOf: moved), Data("a".utf8), "existing TVScope history is never overwritten")
     }
 
     @MainActor func testHealthStore() {

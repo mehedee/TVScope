@@ -1,4 +1,4 @@
-// Draws the TV-Monitor app icon at every macOS size.
+// Draws the TVScope app icon at every macOS size.
 // Design: Big Sur–style rounded square with a soft blue-violet gradient, a thin-bezel flat panel
 // on a minimal stand, and a glowing mint pulse line across the screen. No logos or brand marks.
 // Usage: swift Scripts/Icon.swift <iconset dir> [preview.png]

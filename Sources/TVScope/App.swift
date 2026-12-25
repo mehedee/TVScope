@@ -2,7 +2,7 @@ import SwiftUI
 import Charts
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// Closing the window keeps TV-Monitor in the menu bar, still watching in the background.
+    /// Closing the window keeps TVScope in the menu bar, still watching in the background.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationDidFinishLaunching(_ notification: Notification) {
         if UserDefaults.standard.bool(forKey: "notificationsAsked") == false, Bundle.main.bundlePath.hasSuffix(".app") {
@@ -17,7 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @StateObject private var fleet = Fleet.shared
     var body: some Scene {
-        Window("TV-Monitor", id: "monitor") {
+        Window("TVScope", id: "monitor") {
             Root().environmentObject(fleet).frame(minWidth: 1060, minHeight: 700)
                 .task { await fleet.list(auto: true) }
         }
@@ -421,7 +421,7 @@ struct MenuBarContent: View {
                         ForEach(fleet.monitors) { TVName(m: $0).tag($0.id) }
                     }.labelsHidden().pickerStyle(.menu).fixedSize()
                 } else {
-                    Text(m.tv?.name ?? (m.report.model == missing ? "TV-Monitor" : m.report.brandModel)).font(.headline).lineLimit(1)
+                    Text(m.tv?.name ?? (m.report.model == missing ? "TVScope" : m.report.brandModel)).font(.headline).lineLimit(1)
                 }
                 Spacer()
                 Pill(text: m.online ? "Live" : "Offline", color: m.online ? Tint.good : Tint.bad)
@@ -448,7 +448,7 @@ struct MenuBarContent: View {
             }
             Divider()
             HStack {
-                Button("Open TV-Monitor") { openWindow(id: "monitor"); NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true) }
+                Button("Open TVScope") { openWindow(id: "monitor"); NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true) }
                 Spacer()
                 Button(m.online ? "Standby" : "Wake") {
                     if m.online { m.pending = .power(.standby); openWindow(id: "monitor"); NSApp.activate(ignoringOtherApps: true) } else { Task { await m.wake() } }

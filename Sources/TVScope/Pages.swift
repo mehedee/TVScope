@@ -220,7 +220,7 @@ struct SchedulesView: View {
                         Spacer()
                         Button("Add Schedule") { add() }.buttonStyle(.borderedProminent).disabled(days.isEmpty || m.profile == nil)
                     }
-                    Text("Schedules run while TV-Monitor is open or in the menu bar. They are confirmed now, so they run without asking later; each run is logged in the Health Timeline. Wake needs Remote Start or Wake on LAN on the TV.").font(.caption).foregroundStyle(.secondary)
+                    Text("Schedules run while TVScope is open or in the menu bar. They are confirmed now, so they run without asking later; each run is logged in the Health Timeline. Wake needs Remote Start or Wake on LAN on the TV.").font(.caption).foregroundStyle(.secondary)
                 }.card()
                 VStack(alignment: .leading, spacing: 8) {
                     SectionTitle(title: "Schedules for \(m.tv?.name ?? "this TV")", symbol: "calendar")
@@ -285,7 +285,7 @@ struct HealthBody: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     SectionTitle(title: "CPU and memory", subtitle: "per-minute averages")
-                    if points.count < 2 { Text("Collecting… history is recorded once a minute while TV-Monitor runs.").foregroundStyle(.secondary) }
+                    if points.count < 2 { Text("Collecting… history is recorded once a minute while TVScope runs.").foregroundStyle(.secondary) }
                     else {
                         Chart {
                             ForEach(points) { p in
@@ -352,7 +352,7 @@ struct UpdatesBody: View {
         let recent = m.report.apps.filter { !$0.versionCode.isEmpty }
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("TV-Monitor compares app versions each time it reads the app list (hourly in the background) and lists what changed. Google Play and the TV's firmware install these updates; TV-Monitor only watches.").font(.callout).foregroundStyle(.secondary)
+                Text("TVScope compares app versions each time it reads the app list (hourly in the background) and lists what changed. Google Play and the TV's firmware install these updates; TVScope only watches.").font(.callout).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 6) {
                     SectionTitle(title: "Updates seen", symbol: "arrow.down.app")
                     if health.updates.isEmpty { Text("No updates seen yet. The first app list is the baseline.").foregroundStyle(.secondary) }

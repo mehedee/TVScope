@@ -14,14 +14,14 @@ struct Setup: View {
                         .background(LinearGradient(colors: [Tint.cpu, Tint.memory], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(m.online ? "Connected to \(m.tv?.name ?? m.report.brandModel)" : "Connect your TV").font(.largeTitle.bold())
-                        Text(m.online ? m.status : "TV-Monitor talks to your Android TV over your home network. Nothing is installed on the TV.").foregroundStyle(.secondary)
+                        Text(m.online ? m.status : "TVScope talks to your Android TV over your home network. Nothing is installed on the TV.").foregroundStyle(.secondary)
                     }
                 }
                 if !m.online {
                     VStack(alignment: .leading, spacing: 10) {
                         step(1, "Turn on developer mode", "On the TV: Settings → System → About → select Android TV OS build seven times.")
                         step(2, "Allow network debugging", "Settings → System → Developer options → turn on USB debugging (or Wireless debugging).")
-                        step(3, "Pick your TV below", "Then select Allow on the prompt that appears on the TV. Tick Always allow so TV-Monitor reconnects by itself.")
+                        step(3, "Pick your TV below", "Then select Allow on the prompt that appears on the TV. Tick Always allow so TVScope reconnects by itself.")
                     }.card()
                 }
                 VStack(alignment: .leading, spacing: 10) {
@@ -88,7 +88,7 @@ struct Setup: View {
                         Button("Disconnect this TV") { fleet.disconnect(m) }
                         Button("Add another TV") { Task { await fleet.discover() } }
                         Spacer()
-                        Text(Bridge.bundled ? "Using the ADB built into TV-Monitor" : "Using ADB at \(Bridge.binary ?? "—")").font(.caption).foregroundStyle(.secondary)
+                        Text(Bridge.bundled ? "Using the ADB built into TVScope" : "Using ADB at \(Bridge.binary ?? "—")").font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }.frame(maxWidth: 820, alignment: .leading).padding(.bottom, 20)

@@ -1,6 +1,6 @@
 import AppIntents
 
-/// Shortcuts and Siri actions. They act on the TV selected in TV-Monitor.
+/// Shortcuts and Siri actions. They act on the TV selected in TVScope.
 enum TVKeyEntity: String, AppEnum {
     case up, down, left, right, ok, back, home, playPause, volumeUp, volumeDown, mute
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Remote Button"
@@ -28,7 +28,7 @@ enum TVKeyEntity: String, AppEnum {
     let fleet = Fleet.shared
     if fleet.monitors.isEmpty { await fleet.list(auto: true) }
     for _ in 0..<20 where !fleet.current.online { try await Task.sleep(for: .milliseconds(500)) }
-    guard fleet.current.online else { throw Failure("TV-Monitor isn't connected to a TV.") }
+    guard fleet.current.online else { throw Failure("TVScope isn't connected to a TV.") }
     return fleet.current
 }
 

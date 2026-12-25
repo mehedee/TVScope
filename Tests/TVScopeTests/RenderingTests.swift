@@ -1,6 +1,6 @@
 import XCTest
 import SwiftUI
-@testable import TVMonitor
+@testable import TVScope
 
 final class RenderingTests: XCTestCase {
     @MainActor func testNativePanels() throws {

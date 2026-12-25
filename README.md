@@ -1,8 +1,10 @@
-# TV-Monitor 0.3.0
+# TVScope 0.4.0
 
 **A native macOS control centre for Android TV and Google TV.** Monitor health, control the TV from your Mac's keyboard and trackpad, play links and files on the big screen, manage apps, free memory, schedule standby, and keep a long-term health history, all over your home network with nothing installed on the TV.
 
 Built and tested with a Sony BRAVIA KD-50X80K (Android 12, Google TV). Works with other Android TV / Google TV sets that allow network debugging: Sony, Hisense (Android/Google TV models), TCL, Philips, Xiaomi, Haier, Sharp, Skyworth, NVIDIA Shield, Chromecast with Google TV and others. VIDAA, Tizen, webOS and Roku TVs are not Android and are not supported.
+
+Formerly **TV-Monitor**. Settings, history and TV pairing carry over; quit and delete the old `TV-Monitor.app` after installing TVScope.
 
 ---
 
@@ -39,9 +41,9 @@ Built and tested with a Sony BRAVIA KD-50X80K (Android 12, Google TV). Works wit
 
 ## Install
 
-1. Open `TV-Monitor-0.3.0.dmg` and drag **TV-Monitor** to **Applications**.
-2. The build is ad-hoc signed and not notarized. On first launch, right-click the app → **Open**, or allow it in System Settings → Privacy & Security.
-3. Allow **Local Network** access when macOS asks (TV-Monitor uses it to find and talk to TVs), and **Notifications** if you want alerts.
+1. Run `brew install --cask madebyghost/tap/tvscope`, or download the DMG from the [latest release](https://github.com/mehedee/TVScope/releases/latest) and drag **TVScope** to **Applications**.
+2. The app is signed by WorkersLab LLC and notarized by Apple, so it opens normally.
+3. Allow **Local Network** access when macOS asks (TVScope uses it to find and talk to TVs), and **Notifications** if you want alerts.
 
 Requires macOS 14 or later on Apple Silicon (arm64).
 
@@ -49,7 +51,7 @@ ADB is bundled inside the app (`Contents/MacOS/adb`, Android platform-tools 37.0
 
 ## Connect a TV
 
-On the TV: **Settings → System → About → Android TV OS build** (press OK seven times), then **Developer options → USB debugging** (or Wireless debugging). In TV-Monitor, **Devices** lists TVs found by mDNS and by a scan of your local network on port 5555. Pick yours and select **Allow** on the TV (tick *Always allow*). A manual IP address and six-digit pairing are also available. Remembered TVs reconnect automatically.
+On the TV: **Settings → System → About → Android TV OS build** (press OK seven times), then **Developer options → USB debugging** (or Wireless debugging). In TVScope, **Devices** lists TVs found by mDNS and by a scan of your local network on port 5555. Pick yours and select **Allow** on the TV (tick *Always allow*). A manual IP address and six-digit pairing are also available. Remembered TVs reconnect automatically.
 
 **Optional, faster remote:** on the Remote page choose *Pair Google TV Remote…*. The TV shows a six-character code; type it in. The Mac's remote certificate is stored in your login Keychain.
 
@@ -66,7 +68,7 @@ On the TV: **Settings → System → About → Android TV OS build** (press OK s
 
 ## Privacy
 
-Everything stays on your Mac and your network. CSV export contains only numeric readings (no network name, addresses, logs or account data). Health history is stored per TV in `~/Library/Application Support/TV-Monitor/`. Weekly reports contain readings and events only, with no addresses or network names. The Event Log shows lifecycle events only; raw log messages are never stored.
+Everything stays on your Mac and your network. CSV export contains only numeric readings (no network name, addresses, logs or account data). Health history is stored per TV in `~/Library/Application Support/TVScope/`. Weekly reports contain readings and events only, with no addresses or network names. The Event Log shows lifecycle events only; raw log messages are never stored.
 
 ## Brand support
 
@@ -94,7 +96,7 @@ swift build && swift test                                   # unit, feature and 
 TV_LIVE=1 swift test --filter testLive                      # read-only tests against one authorized TV
 TV_LIVE_INTERACTIVE=1 swift test --filter LiveInteractive   # navigation keys, capture and short test media
 TV_LIVE_PAIR=1 TVM_CODE_FILE=<file> swift test --filter LivePairing   # Google TV Remote pairing (code typed into the file)
-Scripts/build.sh                                            # dist/TV-Monitor.app (+ bundled adb, App Intents metadata) and the DMG
+Scripts/build.sh                                            # dist/TVScope.app (+ bundled adb, App Intents metadata) and the DMG
 ```
 
 `Scripts/build.sh` finds platform-tools in the Homebrew or Android Studio location, or uses `ADB_DIR`. It also extracts App Intents metadata with `appintentsmetadataprocessor`, which SwiftPM doesn't run on its own. `-startArea "<page name>"` opens a page directly at launch.

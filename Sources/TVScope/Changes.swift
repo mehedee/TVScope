@@ -243,7 +243,7 @@ struct Actions {
             return "Standby requested. Use Wake to turn the TV back on."
         case .power(.reboot):
             _ = try? await shell(change.command)
-            return "Restart requested. TV-Monitor reconnects when the TV is back."
+            return "Restart requested. TVScope reconnects when the TV is back."
         case let .restoreSettings(list):
             var done = [String]()
             for (option, old, new) in list {

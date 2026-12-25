@@ -319,7 +319,7 @@ extension SettingsView {
             let file = try JSONDecoder.iso.decode(SettingsBackup.self, from: Data(contentsOf: url))
             let diff = SettingsBackup.diff(current: SettingsBackup.read(m.report), saved: file.values)
             if diff.isEmpty { m.notice = "This TV already matches the backup." } else { m.pending = .restoreSettings(diff) }
-        } catch { m.notice = "That file isn't a TV-Monitor settings backup." }
+        } catch { m.notice = "That file isn't a TVScope settings backup." }
     }
 }
 

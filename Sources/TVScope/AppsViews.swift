@@ -114,7 +114,7 @@ struct AppDetail: View {
                     }.card()
                 } else if m.actions?.appNote(app.package) == "enabled-by-user" {
                     HStack {
-                        Label("You enabled this app with TV-Monitor.", systemImage: "checkmark.seal.fill").foregroundStyle(Tint.good)
+                        Label("You enabled this app with TVScope.", systemImage: "checkmark.seal.fill").foregroundStyle(Tint.good)
                         Spacer()
                         Button("Disable again…") { m.pending = .app(.redisable, app) }.disabled(!m.editable)
                     }.card()
@@ -135,7 +135,7 @@ struct AppDetail: View {
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     SectionTitle(title: "Manage")
-                    if protected { Label("This is a core part of the TV. TV-Monitor won't stop, clear or disable it.", systemImage: "lock.shield.fill").foregroundStyle(.secondary) }
+                    if protected { Label("This is a core part of the TV. TVScope won't stop, clear or disable it.", systemImage: "lock.shield.fill").foregroundStyle(.secondary) }
                     manage("Clear cache", "trash", "Opens this app's App info on the TV; select Clear cache there. This firmware has no cache-only command over ADB.", enabled: app.installedForUser) { m.openAppInfo(app) }
                     manage("Force stop", "stop.circle", "Closes the app and its background work now.", enabled: allowed(.forceStop) && app.running) { m.pending = .app(.forceStop, app) }
                     if let plan, plan.verdict != .protected { manage("Free its memory", "wand.and.sparkles", "Stops only idle background processes. " + plan.reason + ".", enabled: true) { m.pending = .freeMemory([plan]) } }
@@ -265,7 +265,7 @@ struct FreeMemoryView: View {
         switch v {
         case .recommended: "Idle TV apps you aren't using. Safe to clear; they reopen normally, just a little slower the first time."
         case .review: reviewAllowed ? "Idle system or recent apps. Safe, but Android may restart them, so the gain can be short-lived." : "Idle system or recent apps. Switch to Advanced in Preferences to select them."
-        case .protected: "In use, playing, on screen or part of the TV's core. TV-Monitor never stops these."
+        case .protected: "In use, playing, on screen or part of the TV's core. TVScope never stops these."
         }
     }
 }

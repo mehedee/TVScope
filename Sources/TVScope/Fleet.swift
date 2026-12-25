@@ -229,7 +229,7 @@ enum Notifier {
             center.pauseCommand.addTarget { [weak self] _ in self?.fleet?.current.press(.pause); return .success }
             center.nextTrackCommand.addTarget { [weak self] _ in self?.fleet?.current.press(.forward); return .success }
             center.previousTrackCommand.addTarget { [weak self] _ in self?.fleet?.current.press(.rewind); return .success }
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = [MPMediaItemPropertyTitle: "TV-Monitor", MPMediaItemPropertyArtist: "Controls your TV"]
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = [MPMediaItemPropertyTitle: "TVScope", MPMediaItemPropertyArtist: "Controls your TV"]
             MPNowPlayingInfoCenter.default().playbackState = .playing
         } else if !on && registered {
             registered = false

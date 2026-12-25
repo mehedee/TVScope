@@ -163,7 +163,7 @@ enum ControlLevel: String, CaseIterable, Identifiable {
             let app = line.words.dropFirst(3).first.map { AppInfo.friendlyName($0.packagePart) } ?? "An app"
             let kind = line.contains("am_crash") ? "crash" : "anr"
             health?.event(kind, "\(app) \(kind == "crash" ? "crashed" : "stopped responding")")
-            Notifier.post("crash", "\(app) \(kind == "crash" ? "crashed" : "stopped responding") on \(tv?.name ?? "the TV")", "See Event Log in TV-Monitor.")
+            Notifier.post("crash", "\(app) \(kind == "crash" ? "crashed" : "stopped responding") on \(tv?.name ?? "the TV")", "See Event Log in TVScope.")
         }
         if first { for line in r.events { seenEvents.insert(line) } }
         let limit = UserDefaults.standard.object(forKey: "notifyStorageGB") as? Double ?? 0.5
@@ -299,7 +299,7 @@ enum ControlLevel: String, CaseIterable, Identifiable {
     /// Records to the TV's temp folder, copies to the Mac, then deletes it from the TV.
     func record(seconds: Int) async -> URL? {
         guard online, let adb = bridge else { notice = "Connect to the TV first."; return nil }
-        let remote = "/data/local/tmp/tv-monitor-capture.mp4"
+        let remote = "/data/local/tmp/tvscope-capture.mp4"
         let local = FileManager.default.temporaryDirectory.appendingPathComponent("TV-Recording-\(Int(Date().timeIntervalSince1970)).mp4")
         do {
             _ = try await Bridge.run(["-t", adb.target, "shell", "screenrecord --time-limit \(min(max(seconds, 3), 180)) \(remote)"], timeout: Double(seconds) + 30)
@@ -314,7 +314,7 @@ enum ControlLevel: String, CaseIterable, Identifiable {
         ([sample.time.ISO8601Format()] + Self.columns.map { key in sample.values[key].map { String($0) } ?? "" }).joined(separator: ",")
     }
     func export() {
-        let panel = NSSavePanel(); panel.nameFieldStringValue = "TV-Monitor.csv"
+        let panel = NSSavePanel(); panel.nameFieldStringValue = "TVScope.csv"
         if panel.runModal() == .OK, let url = panel.url {
             do { try (["UTC," + Self.columns.joined(separator: ",")] + session).joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8) }
             catch { notice = error.localizedDescription }

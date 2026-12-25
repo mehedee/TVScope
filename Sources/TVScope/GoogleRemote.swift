@@ -67,7 +67,7 @@ final class FramedConnection: @unchecked Sendable {
     let framing: Framing
     private var buffer = Data()
     private(set) var peerKey: SecKey?
-    private let queue = DispatchQueue(label: "tv-monitor.framed")
+    private let queue = DispatchQueue(label: "tvscope.framed")
 
     init(host: String, port: UInt16, identity: SecIdentity?, framing: Framing) {
         self.framing = framing
@@ -80,7 +80,7 @@ final class FramedConnection: @unchecked Sendable {
             let ref = sec_trust_copy_ref(trust).takeRetainedValue()
             if let chain = SecTrustCopyCertificateChain(ref) as? [SecCertificate], let leaf = chain.first { captured = SecCertificateCopyKey(leaf) }
             complete(true)
-        }, DispatchQueue(label: "tv-monitor.verify"))
+        }, DispatchQueue(label: "tvscope.verify"))
         let params = NWParameters(tls: tls)
         connection = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: params)
         keyGetter = { captured }
@@ -168,6 +168,7 @@ final class Once: @unchecked Sendable {
 
 /// The Mac's client certificate for the Google TV Remote protocol, kept in the login Keychain.
 enum RemoteCredential {
+    // Pre-rename name, kept so TVs paired with TV-Monitor stay paired.
     static let service = "TV-Monitor Google TV Remote"
     struct Stored: Codable { var p12: Data; var password: String; var modulus: String }
 
@@ -198,8 +199,8 @@ enum RemoteCredential {
         defer { try? FileManager.default.removeItem(at: dir) }
         let key = dir.appendingPathComponent("k.pem").path, cert = dir.appendingPathComponent("c.pem").path, p12 = dir.appendingPathComponent("c.p12").path
         let password = UUID().uuidString
-        try openssl(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "3650", "-subj", "/CN=TV-Monitor/O=TV-Monitor"])
-        try openssl(["pkcs12", "-export", "-inkey", key, "-in", cert, "-out", p12, "-passout", "pass:" + password, "-name", "TV-Monitor"])
+        try openssl(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "3650", "-subj", "/CN=TVScope/O=TVScope"])
+        try openssl(["pkcs12", "-export", "-inkey", key, "-in", cert, "-out", p12, "-passout", "pass:" + password, "-name", "TVScope"])
         let modulus = try openssl(["x509", "-noout", "-modulus", "-in", cert]).replacingOccurrences(of: "Modulus=", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
         let stored = Stored(p12: try Data(contentsOf: URL(fileURLWithPath: p12)), password: password, modulus: modulus)
         try save(stored)
@@ -299,7 +300,7 @@ func hexData(_ hex: String) -> Data? {
         let link = FramedConnection(host: host, port: 6467, identity: try RemoteCredential.identity(stored), framing: .varint)
         self.link = link
         try await link.open()
-        try await link.send(message { $0.message(10) { $0.string(1, "atvremote"); $0.string(2, "TV-Monitor") } })
+        try await link.send(message { $0.message(10) { $0.string(1, "atvremote"); $0.string(2, "TVScope") } })
         try expectOK(try await link.receive(), "the request")
         try await link.send(message { $0.message(20) { o in o.message(1) { $0.int(1, 3); $0.int(2, 6) }; o.int(3, 1) } })
         try expectOK(try await link.receive(), "options")
@@ -344,7 +345,7 @@ func hexData(_ hex: String) -> Data? {
         var p = Proto()
         p.message(1) { c in
             c.int(1, 622)
-            c.message(2) { $0.string(1, "TV-Monitor"); $0.string(2, "Mac"); $0.int(3, 1); $0.string(4, "1"); $0.string(5, "atvremote"); $0.string(6, "1.0.0") }
+            c.message(2) { $0.string(1, "TVScope"); $0.string(2, "Mac"); $0.int(3, 1); $0.string(4, "1"); $0.string(5, "atvremote"); $0.string(6, "1.0.0") }
         }
         return p.data
     }

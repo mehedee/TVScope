@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// TV-Monitor ▸ Settings… (⌘,)
+/// TVScope ▸ Settings… (⌘,)
 struct SettingsWindow: View {
     var body: some View {
         TabView {

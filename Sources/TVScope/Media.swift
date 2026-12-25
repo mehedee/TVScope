@@ -264,7 +264,7 @@ final class LocalFileServer: @unchecked Sendable {
     let contentType: String
     let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
     private var listener: NWListener?
-    private let queue = DispatchQueue(label: "tv-monitor.fileserver")
+    private let queue = DispatchQueue(label: "tvscope.fileserver")
     private let size: UInt64
 
     init(file: URL, allowedHost: String, contentType: String) throws {

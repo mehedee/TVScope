@@ -36,7 +36,7 @@ actor KeyChannel {
 
     private func ensure() throws {
         if process?.isRunning == true, input != nil { return }
-        guard let binary = Bridge.binary else { throw Failure("ADB is missing from TV-Monitor.app.") }
+        guard let binary = Bridge.binary else { throw Failure("ADB is missing from TVScope.app.") }
         let p = Process(), out = Pipe(), inp = Pipe()
         p.executableURL = URL(fileURLWithPath: binary)
         p.arguments = ["-t", target, "shell"]

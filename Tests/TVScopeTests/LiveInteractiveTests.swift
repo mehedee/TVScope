@@ -1,5 +1,5 @@
 import XCTest
-@testable import TVMonitor
+@testable import TVScope
 
 /// Opt-in (TV_LIVE_INTERACTIVE=1): navigation keys, capture and short test media on a real TV.
 /// No settings, installs, power changes or data changes. Restores the previous app at the end.
@@ -39,7 +39,7 @@ final class LiveInteractiveTests: XCTestCase {
         let data = try await Bridge.runData(["-t", target, "exec-out", "screencap", "-p"], timeout: 20)
         let image = try XCTUnwrap(NSImage(data: data))
         print("LIVE-SCREENSHOT \(Int(image.size.width))x\(Int(image.size.height)) \(data.count / 1024) KiB")
-        let remote = "/data/local/tmp/tv-monitor-capture.mp4"
+        let remote = "/data/local/tmp/tvscope-capture.mp4"
         let local = FileManager.default.temporaryDirectory.appendingPathComponent("tvm-rec.mp4")
         try? FileManager.default.removeItem(at: local)
         _ = try await Bridge.run(["-t", target, "shell", "screenrecord --time-limit 3 \(remote)"], timeout: 30)
@@ -61,7 +61,7 @@ final class LiveInteractiveTests: XCTestCase {
         func play(_ url: URL, _ type: String, _ label: String) async throws {
             let cast = CastSession(host: host)
             let t = Date()
-            try await cast.load(url, contentType: type, title: "TV-Monitor test")
+            try await cast.load(url, contentType: type, title: "TVScope test")
             for _ in 0..<40 where cast.state != "Playing" { try await Task.sleep(for: .milliseconds(250)) }
             let readyAfter = Date().timeIntervalSince(t)
             print("LIVE-CAST \(label): \(cast.state) after \(String(format: "%.1f", readyAfter)) s")

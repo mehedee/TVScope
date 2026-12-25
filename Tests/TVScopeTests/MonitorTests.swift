@@ -1,5 +1,5 @@
 import XCTest
-@testable import TVMonitor
+@testable import TVScope
 
 final class MonitorTests:XCTestCase {
     let fixture="""

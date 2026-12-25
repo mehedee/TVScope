@@ -8,7 +8,7 @@ struct Failure: LocalizedError {
 }
 
 struct Bridge {
-    /// The ADB bundled inside TV-Monitor.app wins; developer installs are a fallback for `swift run`.
+    /// The ADB bundled inside TVScope.app wins; developer installs are a fallback for `swift run`.
     static var binary: String? {
         if let tool = Bundle.main.url(forAuxiliaryExecutable: "adb"), FileManager.default.isExecutableFile(atPath: tool.path) { return tool.path }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -32,7 +32,7 @@ struct Bridge {
 
     static func run(_ args: [String], input: String? = nil, timeout seconds: Double = 18) async throws -> String {
         try await Task.detached(priority: .utility) {
-            guard let binary else { throw Failure("ADB is missing from TV-Monitor.app. Reinstall the app.") }
+            guard let binary else { throw Failure("ADB is missing from TVScope.app. Reinstall the app.") }
             let process = Process(), output = Pipe(), stdin = Pipe()
             process.executableURL = URL(fileURLWithPath: binary)
             process.arguments = args
@@ -62,7 +62,7 @@ struct Bridge {
     /// Binary-safe variant for screenshots.
     static func runData(_ args: [String], timeout seconds: Double = 30) async throws -> Data {
         try await Task.detached(priority: .utility) {
-            guard let binary else { throw Failure("ADB is missing from TV-Monitor.app. Reinstall the app.") }
+            guard let binary else { throw Failure("ADB is missing from TVScope.app. Reinstall the app.") }
             let process = Process(), output = Pipe()
             process.executableURL = URL(fileURLWithPath: binary)
             process.arguments = args
