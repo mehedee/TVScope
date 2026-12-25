@@ -39,7 +39,7 @@ struct GeneralSettings: View {
             }
             Section("Appearance") {
                 Toggle("Reduce motion", isOn: $reduceMotion)
-                Text("Stops the live glow and pulse animations. macOS Reduce motion is also respected.").font(.caption).foregroundStyle(.secondary)
+                Text("Stops chart, gauge and number animations. macOS Reduce motion is also respected.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Data") {
                 Button("Show Health Data in Finder") { if let dir = HealthStore.folder { NSWorkspace.shared.open(dir) } }
@@ -67,7 +67,7 @@ struct RemoteSettings: View {
                         for m in fleet.monitors { m.remote.google?.close(); m.remote.google = nil }
                         RemoteCredential.remove(); paired = false
                     }
-                    Text("The Mac's remote certificate is stored in your login Keychain as “TV-Monitor Google TV Remote”.").font(.caption).foregroundStyle(.secondary)
+                    Text("The Mac's remote certificate is stored in your login Keychain as “TVScope Google TV Remote”.").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Section("Trackpad") {

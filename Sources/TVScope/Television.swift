@@ -46,11 +46,11 @@ enum RemoteKey:Int,CaseIterable {
         case .left:"chevron.left"
         case .right:"chevron.right"
         case .ok:"circle.inset.filled"
-        case .home:"house.fill"
+        case .home:"house"
         case .back:"arrow.uturn.backward"
-        case .volumeUp:"speaker.plus.fill"
-        case .volumeDown:"speaker.minus.fill"
-        case .mute:"speaker.slash.fill"
+        case .volumeUp:"speaker.plus"
+        case .volumeDown:"speaker.minus"
+        case .mute:"speaker.slash"
         case .play:"play.fill"
         case .pause:"pause.fill"
         case .rewind:"backward.fill"
@@ -59,8 +59,32 @@ enum RemoteKey:Int,CaseIterable {
         case .channelDown:"minus"
         case .source:"rectangle.connected.to.line.below"
         case .settings:"gearshape"
-        case .sleep:"moon.fill"
-        case .wake:"sun.max.fill"
+        case .sleep:"moon"
+        case .wake:"sun.max"
+        }
+    }
+    var title:String {
+        switch self {
+        case .up:"Up"
+        case .down:"Down"
+        case .left:"Left"
+        case .right:"Right"
+        case .ok:"OK"
+        case .home:"Home"
+        case .back:"Back"
+        case .volumeUp:"Volume up"
+        case .volumeDown:"Volume down"
+        case .mute:"Mute"
+        case .play:"Play / Pause"
+        case .pause:"Pause"
+        case .rewind:"Rewind"
+        case .forward:"Fast forward"
+        case .channelUp:"Channel up"
+        case .channelDown:"Channel down"
+        case .source:"Input"
+        case .settings:"Settings"
+        case .sleep:"Sleep"
+        case .wake:"Wake"
         }
     }
 }
@@ -85,17 +109,17 @@ enum Screen:String,CaseIterable,Identifiable {
     }
     var symbol:String {
         switch self {
-        case .settings:"gearshape.fill"
-        case .picture:"sparkles.tv.fill"
-        case .sound:"hifispeaker.fill"
+        case .settings:"gearshape"
+        case .picture:"sparkles.tv"
+        case .sound:"hifispeaker"
         case .wifi:"wifi"
-        case .apps:"square.grid.2x2.fill"
-        case .storage:"internaldrive.fill"
+        case .apps:"square.grid.2x2"
+        case .storage:"internaldrive"
         case .accessibility:"accessibility"
-        case .date:"clock.fill"
-        case .about:"info.circle.fill"
-        case .developer:"hammer.fill"
-        case .remote:"av.remote.fill"
+        case .date:"clock"
+        case .about:"info.circle"
+        case .developer:"hammer"
+        case .remote:"av.remote"
         }
     }
 }

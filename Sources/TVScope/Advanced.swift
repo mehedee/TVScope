@@ -8,10 +8,10 @@ struct DisplayView: View {
         let hdr = r["display"].match(#"(?<=mSupportedHdrTypes=)\[[0-9, ]*\]"#) ?? ""
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 14) {
-                    StatTile(title: "Panel", value: r.val("wm", "Physical size:").replacingOccurrences(of: "3840x2160", with: "4K UHD"), caption: "Native resolution of the screen", symbol: "rectangle.inset.filled", tint: Tint.cpu)
-                    StatTile(title: "Menu resolution", value: r.val("wm", "Override size:") == missing ? "Native" : r.val("wm", "Override size:").replacingOccurrences(of: "1920x1080", with: "1080p"), caption: "Android draws menus at this size; video still plays in 4K", symbol: "square.grid.3x3", tint: Tint.memory)
-                    StatTile(title: "Refresh", value: Explanation.value("fps", r["display"].match(#"(?<=fps=)[0-9.]+"#) ?? missing), caption: "Current panel refresh rate", symbol: "arrow.triangle.2.circlepath", tint: Tint.network)
+                EqualHeightRow {
+                    StatTile(title: "Panel", value: r.val("wm", "Physical size:").replacingOccurrences(of: "3840x2160", with: "4K UHD"), caption: "Native resolution of the screen", symbol: "rectangle.inset.filled")
+                    StatTile(title: "Menu resolution", value: r.val("wm", "Override size:") == missing ? "Native" : r.val("wm", "Override size:").replacingOccurrences(of: "1920x1080", with: "1080p"), caption: "Android draws menus at this size; video still plays in 4K", symbol: "square.grid.3x3")
+                    StatTile(title: "Refresh", value: Explanation.value("fps", r["display"].match(#"(?<=fps=)[0-9.]+"#) ?? missing), caption: "Current panel refresh rate", symbol: "arrow.triangle.2.circlepath")
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     SectionTitle(title: "Picture & HDR")
@@ -66,17 +66,16 @@ struct SystemView: View {
                         Row(label: "Graphics", value: r.gpu)
                         Row(label: "Usable RAM", value: fmt(v["Total MiB"].map { $0 / 1024 }, " GB", 2))
                         Row(label: "Storage for apps", value: fmt(v["Storage total"], " GB", 1))
-                        Row(label: "Board", value: r.val("id", "ro.product.board:"))
+                        TechnicalDetails(pairs: [("Board", r.val("id", "ro.product.board:"))])
                     }.card().frame(maxWidth: .infinity)
                     VStack(alignment: .leading, spacing: 4) {
                         SectionTitle(title: "Software", symbol: "shippingbox")
                         Row(label: "Android", value: r.android)
                         Row(label: "Security update", value: r.val("id", "ro.build.version.security_patch:"))
                         Row(label: r.isSony ? "Sony build" : "Firmware build", value: r.val("id", "ro.build.version.incremental:"))
-                        Row(label: "Kernel", value: r.val("kernel"))
-                        Row(label: "App types", value: r.val("id", "ro.product.cpu.abilist:").replacingOccurrences(of: ",", with: ", "))
                         Row(label: "Last start", value: reboot(r.val("id", "ro.boot.bootreason:")))
                         Row(label: "Up for", value: uptime(v["Uptime · h"]))
+                        TechnicalDetails(pairs: [("Kernel", r.val("kernel")), ("App types", r.val("id", "ro.product.cpu.abilist:").replacingOccurrences(of: ",", with: ", "))])
                     }.card().frame(maxWidth: .infinity)
                 }
                 HStack(alignment: .top, spacing: 14) {
@@ -95,6 +94,7 @@ struct SystemView: View {
                         DisclosureGroup("Hardware features") { Text(r["features"].lines.map { $0.replacingOccurrences(of: "feature:", with: "") }.joined(separator: "\n")).font(.caption.monospaced()).textSelection(.enabled) }
                     }.card().frame(maxWidth: .infinity)
                 }
+                PowerDetails()
             }.padding(.bottom, 20)
         }
     }
@@ -105,41 +105,54 @@ struct SystemView: View {
 
 struct EventsView: View {
     @EnvironmentObject var m: Monitor
-    @State var filter = "All"
-    @State var frozen: [String]?
-    static let kinds = ["am_crash": ("Crash", "xmark.octagon.fill", Tint.bad), "am_anr": ("Not responding", "hourglass", Tint.warn), "am_kill": ("Stopped by Android", "scissors", Color.secondary),
-                        "am_low_memory": ("Low memory", "memorychip", Tint.warn), "am_proc_start": ("Started", "play.circle", Tint.good), "am_proc_died": ("Closed", "stop.circle", Color.secondary)]
+    @State var filter: LogEvent.Kind?
+    @State var frozen: [LogEvent]?
+    static func look(_ kind: LogEvent.Kind) -> (String, String, Color) {
+        switch kind {
+        case .crash: ("Crash", "xmark.octagon.fill", Tint.bad)
+        case .freeze: ("Not responding", "hourglass", Tint.warn)
+        case .lowMemory: ("Low memory", "memorychip", Tint.warn)
+        case .stopped: ("Stopped by Android", "scissors", .secondary)
+        case .closed: ("Closed", "stop.circle", .secondary)
+        case .started: ("Started", "play.circle", Tint.good)
+        }
+    }
     var body: some View {
-        let events = (frozen ?? m.report.events).filter { filter == "All" || $0.contains(filter) }
+        let events = (frozen ?? m.report.events).filter { filter == nil || $0.kind == filter }
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Picker("", selection: $filter) {
-                    Text("All").tag("All")
-                    ForEach(Self.kinds.keys.sorted(), id: \.self) { Text(Self.kinds[$0]!.0).tag($0) }
-                }.pickerStyle(.segmented)
+                Picker("Show", selection: $filter) {
+                    Text("All").tag(LogEvent.Kind?.none)
+                    ForEach(LogEvent.Kind.allCases, id: \.self) { Text(Self.look($0).0).tag(Optional($0)) }
+                }.fixedSize()
+                Spacer()
                 Button(frozen == nil ? "Freeze" : "Resume") { frozen = frozen == nil ? m.report.events : nil }
             }
-            Text("Recent app lifecycle events from Android's event log (last 250 entries). Times use the TV clock. Raw log messages are never stored or exported.").font(.caption).foregroundStyle(.secondary)
-            List(Array(events.enumerated()), id: \.offset) { _, line in
-                let w = line.words
-                let kind = w.first(where: { $0.hasPrefix("am_") }).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ":")) } ?? ""
-                let meta = Self.kinds[kind] ?? (kind, "circle", Color.secondary)
-                let subject = w.dropFirst(3).joined(separator: " ").clean
-                HStack(spacing: 10) {
-                    Image(systemName: meta.1).foregroundStyle(meta.2).frame(width: 20)
-                    Text(meta.0).fontWeight(.medium).frame(width: 140, alignment: .leading)
-                    Text(subject.packagePart.isPackage ? AppInfo.friendlyName(subject.packagePart) : subject).lineLimit(1)
-                    Spacer()
-                    Text(w.prefix(2).joined(separator: " ")).font(.caption.monospaced()).foregroundStyle(.secondary)
+            Text("Newest first. The TV's log goes back to \(m.report.eventsSince.map(when) ?? "an unknown time"); the last 200 app starts and stops and 50 crashes are shown. Raw log messages are never stored or exported.").font(.caption).foregroundStyle(.secondary)
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(events.enumerated()), id: \.offset) { _, e in
+                        let look = Self.look(e.kind)
+                        HStack(spacing: 10) {
+                            Image(systemName: look.1).foregroundStyle(look.2).frame(width: 20)
+                            Text(look.0).fontWeight(.medium).lineLimit(1).frame(width: 130, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(e.name).lineLimit(1)
+                                if !e.reason.isEmpty { Text(e.reason).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                            }
+                            Spacer()
+                            Text(when(e.date)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        }.padding(.horizontal, 12).padding(.vertical, 6)
+                        Divider().padding(.leading, 42)
+                    }
                 }
             }
-            .listStyle(.inset).scrollContentBackground(.hidden).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            .surface()
             .overlay { if events.isEmpty { Empty(title: "No events", symbol: "checkmark.circle") } }
         }
     }
 }
 
-/// Every reading in one place, translated where we know the meaning, with the raw value alongside.
 struct ReadingsView: View {
     @EnvironmentObject var m: Monitor
     @State var query = ""

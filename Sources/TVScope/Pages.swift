@@ -46,6 +46,10 @@ struct PlayBody: View {
                 HStack(alignment: .top, spacing: 14) {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(title: "Now playing", symbol: "play.circle")
+                        if media.cast == nil, m.online, let now = m.report.nowPlaying, now.state != .open {
+                            Text(now.title ?? AppInfo.friendlyName(now.package)).fontWeight(.medium).lineLimit(2)
+                            Text(AppInfo.friendlyName(now.package) + " · " + now.state.rawValue).font(.caption).foregroundStyle(.secondary)
+                        }
                         if let cast = media.cast { CastStatus(cast: cast) } else { Text("Media controls work for anything playing on the TV.").font(.caption).foregroundStyle(.secondary) }
                         HStack(spacing: 10) {
                             control("gobackward.10", "back10"); control("play.fill", "play"); control("pause.fill", "pause"); control("goforward.30", "fwd30"); control("stop.fill", "stop")
@@ -66,7 +70,7 @@ struct PlayBody: View {
                     Button("Choose File…") { choose() }.disabled(!m.online)
                 }
                 .frame(maxWidth: .infinity, minHeight: 170)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [8, 6])).foregroundStyle(dropping ? Tint.cpu : .secondary.opacity(0.4)))
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [8, 6])).foregroundStyle(dropping ? Tint.cpu : .secondary.opacity(0.4)))
                 .dropDestination(for: URL.self) { urls, _ in
                     guard let url = urls.first else { return false }
                     handle(url); return true
@@ -176,7 +180,7 @@ struct LauncherView: View {
                         AppTile(name: app.name, package: app.package, size: 56)
                         Text(app.name).font(.callout).lineLimit(1)
                         if app.running { Text("Running").font(.caption2).foregroundStyle(Tint.good) }
-                    }.frame(maxWidth: .infinity).padding(10).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    }.frame(maxWidth: .infinity).padding(10).surface()
                 }
                 .buttonStyle(.plain).disabled(!m.online)
                 .contextMenu {
@@ -277,11 +281,11 @@ struct HealthBody: View {
                     Spacer()
                     Button("Weekly Report…") { if let url = m.writeWeeklyReport() { NSWorkspace.shared.open(url) } }
                 }
-                HStack(spacing: 14) {
-                    StatTile(title: "Reachable", value: health.uptime(since: span).map { fmt($0, "%", 1) } ?? missing, caption: "While this Mac was watching", symbol: "checkmark.seal", tint: Tint.good)
-                    StatTile(title: "Restarts", value: String(health.events(since: span).filter { $0.kind == "restart" }.count), caption: "Android restarts seen", symbol: "arrow.clockwise", tint: Tint.warn)
-                    StatTile(title: "Crashes", value: String(health.events(since: span).filter { $0.kind == "crash" || $0.kind == "anr" }.count), caption: "App crashes and freezes", symbol: "exclamationmark.triangle", tint: Tint.bad)
-                    StatTile(title: "Wi-Fi drops", value: String(health.events(since: span).filter { $0.kind == "wifi-drop" }.count), caption: "Disconnections", symbol: "wifi.slash", tint: Tint.network)
+                EqualHeightRow {
+                    StatTile(title: "Reachable", value: health.uptime(since: span).map { fmt($0, "%", 1) } ?? missing, caption: "While this Mac was watching", symbol: "checkmark.seal")
+                    StatTile(title: "Restarts", value: String(health.events(since: span).filter { $0.kind == "restart" }.count), caption: "Android restarts seen", symbol: "arrow.clockwise")
+                    StatTile(title: "Crashes", value: String(health.events(since: span).filter { $0.kind == "crash" || $0.kind == "anr" }.count), caption: "App crashes and freezes", symbol: "exclamationmark.triangle")
+                    StatTile(title: "Wi-Fi drops", value: String(health.events(since: span).filter { $0.kind == "wifi-drop" }.count), caption: "Disconnections", symbol: "wifi.slash")
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     SectionTitle(title: "CPU and memory", subtitle: "per-minute averages")
@@ -297,7 +301,7 @@ struct HealthBody: View {
                             }
                         }
                         .chartYScale(domain: 0...100).frame(height: 180)
-                        HStack { Label("CPU", systemImage: "circle.fill").foregroundStyle(Tint.cpu); Label("Memory", systemImage: "circle.fill").foregroundStyle(Tint.memory); Label("Event", systemImage: "line.diagonal").foregroundStyle(Tint.warn) }.font(.caption)
+                        HStack { Label("CPU", systemImage: "circle.fill").foregroundStyle(Tint.cpu); Label("Memory", systemImage: "circle.fill").foregroundStyle(Tint.memory); Label("Event", systemImage: "line.diagonal").foregroundStyle(Tint.warn) }.font(.caption).labelStyle(DotLabel())
                     }
                 }.card()
                 VStack(alignment: .leading, spacing: 6) {
@@ -379,33 +383,33 @@ struct UpdatesBody: View {
 
 // MARK: - Tune-up
 
-struct TuneUpView: View {
+/// The one-click part of Clean Up.
+struct TuneUpCards: View {
     @EnvironmentObject var m: Monitor
     var body: some View {
         let v = m.values
         let plan = m.report.memoryPlan.filter { $0.verdict == .recommended }
         let cache = m.report.apps.compactMap(\.cacheSize).reduce(0, +)
         let freeable = plan.map(\.kib).reduce(0, +)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 14) {
-                    StatTile(title: "Memory available", value: fmt(v["Available MiB"], " MiB", 0), caption: "Free plus reclaimable", symbol: "memorychip", tint: Tint.memory)
-                    StatTile(title: "Storage free", value: fmt(v["Storage free"], " GB", 2), caption: "For apps and data", symbol: "internaldrive", tint: Tint.storage)
-                    StatTile(title: "App caches", value: bytes(cache), caption: "Temporary files Android can rebuild", symbol: "trash", tint: Tint.warn)
-                    StatTile(title: "Idle apps", value: "\(plan.count)", caption: fmt(Double(freeable) / 1024, " MiB in use", 0), symbol: "moon.zzz", tint: Tint.cpu)
+        VStack(alignment: .leading, spacing: 16) {
+            EqualHeightRow {
+                StatTile(title: "Memory available", value: fmt(v["Available MiB"], " MB", 0), caption: "Free plus reclaimable", symbol: "memorychip")
+                StatTile(title: "Storage free", value: fmt(v["Storage free"], " GB", 2), caption: "For apps and data", symbol: "internaldrive")
+                StatTile(title: "App caches", value: bytes(cache), caption: "Temporary files Android can rebuild", symbol: "trash")
+                StatTile(title: "Idle apps", value: "\(plan.count)", caption: fmt(Double(freeable) / 1024, " MB in use", 0), symbol: "moon.zzz")
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                SectionTitle(title: "One-click tune-up", symbol: "gauge.with.needle")
+                Label("Clears every app's temporary cache. Sign-ins, settings and downloads are kept.", systemImage: "1.circle.fill")
+                Label("Stops idle apps that Android marks as cached: " + (plan.isEmpty ? "none right now." : plan.map(\.name).joined(separator: ", ") + "."), systemImage: "2.circle.fill")
+                Label("Measures memory and storage before and after, and shows the difference.", systemImage: "3.circle.fill")
+                HStack {
+                    Button("Only clear app caches…") { m.pending = .trimCaches }.disabled(!m.editable)
+                    Spacer()
+                    Button("Run Tune-up…") { m.pending = .tuneUp(plan) }.buttonStyle(.borderedProminent).controlSize(.large).disabled(!m.editable)
                 }
-                VStack(alignment: .leading, spacing: 10) {
-                    SectionTitle(title: "One-click tune-up", symbol: "gauge.with.needle")
-                    Label("Clears every app's temporary cache. Sign-ins, settings and downloads are kept.", systemImage: "1.circle.fill")
-                    Label("Stops idle apps that Android marks as cached: " + (plan.isEmpty ? "none right now." : plan.map(\.name).joined(separator: ", ") + "."), systemImage: "2.circle.fill")
-                    Label("Measures memory and storage before and after, and shows the difference.", systemImage: "3.circle.fill")
-                    HStack {
-                        Spacer()
-                        Button("Run Tune-up…") { m.pending = .tuneUp(plan) }.buttonStyle(.borderedProminent).controlSize(.large).disabled(!m.editable)
-                    }
-                    Text("Android restarts stopped apps when you open them, and may refill memory over time; that is normal. Tune-up never clears app data or uninstalls anything.").font(.caption).foregroundStyle(.secondary)
-                }.card()
-            }.padding(.bottom, 20)
+                Text("Android restarts stopped apps when you open them, and may refill memory over time; that is normal. Tune-up never clears app data or uninstalls anything.").font(.caption).foregroundStyle(.secondary)
+            }.card()
         }
     }
 }
@@ -430,6 +434,9 @@ struct CaptureView: View {
                     Spacer()
                 }.disabled(!m.online || working)
                 Text("Protected video (Netflix, Prime Video, live TV with copy protection) shows as black. Recordings are stored on the TV only while they are copied, then deleted from it.").font(.caption).foregroundStyle(.secondary)
+                if image == nil && video == nil {
+                    Empty(title: "No captures yet", symbol: "camera.viewfinder", detail: "Screenshots and recordings from the TV appear here, ready to copy or save.").surface()
+                }
                 if let image {
                     VStack(alignment: .leading, spacing: 8) {
                         Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 12))

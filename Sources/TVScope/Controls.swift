@@ -5,20 +5,115 @@ struct RemoteButton: View {
     @EnvironmentObject var m: Monitor
     let key: RemoteKey
     var size: CGFloat = 46
-    var label: String?
+    var labelled = false
+    /// No glass of its own: for keys that already sit on the direction ring.
+    var plain = false
     var body: some View {
-        Button { m.press(key) } label: {
-            VStack(spacing: 2) {
-                Image(systemName: key.symbol).font(.system(size: size * 0.36, weight: .semibold))
-                if let label { Text(label).font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary) }
+        Steady(value: m.online) {
+            Button { m.press(key) } label: {
+                VStack(spacing: 5) {
+                    Image(systemName: key.symbol).font(.system(size: size * 0.36, weight: .semibold))
+                        .frame(width: size, height: size)
+                        .modifier(KeyGlass(plain: plain))
+                    if labelled { Text(key.title).font(.caption).foregroundStyle(.secondary) }
+                }.frame(minWidth: labelled ? 64 : nil).contentShape(Rectangle())
             }
-            .frame(width: size, height: size)
-            .background(.thinMaterial, in: Circle())
-            .overlay(Circle().strokeBorder(.white.opacity(0.1)))
+            .buttonStyle(PressStyle())
+            .disabled(!m.online)
+            .help(key.title).accessibilityLabel(key.title)
+        }.equatable()
+    }
+}
+
+private struct KeyGlass: ViewModifier {
+    let plain: Bool
+    func body(content: Content) -> some View { if plain { content } else { content.glass(in: Circle()) } }
+}
+
+/// A keyboard shortcut and what it does.
+struct KeyHint: View {
+    let keys: String
+    let action: String
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(keys).font(.caption.weight(.semibold)).padding(.horizontal, 7).padding(.vertical, 3)
+                .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
+            Text(action).font(.callout).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }.accessibilityElement(children: .combine)
+    }
+}
+
+/// Direction ring with OK, used by the Remote page and the remote panel.
+struct DirectionPad: View {
+    @EnvironmentObject var m: Monitor
+    var body: some View {
+        ZStack {
+            Steady(value: 0) { Circle().fill(.clear).frame(width: 196, height: 196).glass(in: Circle()) }.equatable()
+            VStack(spacing: 6) {
+                RemoteButton(key: .up, size: 50, plain: true)
+                HStack(spacing: 6) {
+                    RemoteButton(key: .left, size: 50, plain: true)
+                    Button { m.press(.ok) } label: {
+                        Text("OK").font(.headline).frame(width: 64, height: 64)
+                            .background(Color.accentColor, in: Circle()).foregroundStyle(.white)
+                    }.buttonStyle(PressStyle()).disabled(!m.online)
+                    RemoteButton(key: .right, size: 50, plain: true)
+                }
+                RemoteButton(key: .down, size: 50, plain: true)
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(!m.online)
-        .help(String(describing: key))
+    }
+}
+
+extension RemoteKey {
+    /// Plain keyboard keys the remote accepts while it has focus.
+    static func from(_ key: KeyEquivalent, _ characters: String) -> RemoteKey? {
+        let map: [KeyEquivalent: RemoteKey] = [.upArrow: .up, .downArrow: .down, .leftArrow: .left, .rightArrow: .right, .return: .ok, .escape: .back, .delete: .back, .space: .play]
+        return map[key] ?? ["h": .home, "m": .mute, "+": .volumeUp, "=": .volumeUp, "-": .volumeDown][characters]
+    }
+}
+
+/// The remote beside every page. Keyboard keys reach the TV only after a click on it, never from Tab or window focus alone.
+struct RemotePanel: View {
+    @EnvironmentObject var m: Monitor
+    @Binding var area: Area?
+    @State private var text = ""
+    @State private var armed = false
+    @FocusState private var focused: Bool
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                Text(m.online ? m.tv?.name ?? m.report.brandModel : "TV is offline").font(.headline).lineLimit(1)
+                if !m.online { Text("The remote works again when the TV reconnects.").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center) }
+                keys
+                HStack {
+                    TextField("Type on the TV", text: $text).textFieldStyle(.roundedBorder).onSubmit(send)
+                    Button("Send", action: send).disabled(text.isEmpty || !m.online)
+                }.help("Select a search box on the TV first")
+                Button { area = .remote } label: { Label("Full Remote", systemImage: "arrow.up.left.and.arrow.down.right") }.help("Trackpad, channels, inputs and pairing")
+            }.padding(14)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+    private func send() { m.type(text); text = "" }
+    private var keys: some View {
+        VStack(spacing: 16) {
+            DirectionPad()
+            HStack(spacing: 4) { ForEach([RemoteKey.back, .home, .mute], id: \.self) { RemoteButton(key: $0, size: 42, labelled: true) } }
+            HStack(spacing: 4) { ForEach([RemoteKey.volumeDown, .volumeUp], id: \.self) { RemoteButton(key: $0, size: 42, labelled: true) } }
+            HStack(spacing: 10) { ForEach([RemoteKey.rewind, .play, .pause, .forward], id: \.self) { RemoteButton(key: $0, size: 38) } }
+            Text(armed ? "Keyboard controls the TV" : "Click here to use the keyboard").font(.caption).foregroundStyle(armed ? Color.accentColor : .secondary)
+        }
+        .padding(8).frame(maxWidth: .infinity).contentShape(Rectangle())
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.accentColor, lineWidth: armed ? 2 : 0))
+        .focusable().focused($focused).focusEffectDisabled()
+        .simultaneousGesture(TapGesture().onEnded { focused = true; armed = true })
+        .onChange(of: focused) { _, on in if !on { armed = false } }
+        .onKeyPress { press in
+            guard armed, let key = RemoteKey.from(press.key, press.characters) else { return .ignored }
+            m.press(key); return .handled
+        }
     }
 }
 
@@ -33,12 +128,15 @@ struct RemoteView: View {
             TrackpadPanel(captured: $captured, tall: true) { fullWindow = false }
         } else {
             HStack(alignment: .top, spacing: 24) {
-                VStack(spacing: 16) {
-                    remote
-                    TransportStatus()
-                }
+                ScrollView {
+                    VStack(spacing: 16) {
+                        remote
+                        TransportStatus()
+                    }.padding(.bottom, 20)
+                }.scrollIndicators(.never).frame(width: 362)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
+                        PowerCard()
                         TrackpadPanel(captured: $captured, tall: false) { fullWindow = true }
                         VStack(alignment: .leading, spacing: 8) {
                             SectionTitle(title: "Type on the TV", symbol: "character.cursor.ibeam")
@@ -50,7 +148,12 @@ struct RemoteView: View {
                         }.card()
                         VStack(alignment: .leading, spacing: 8) {
                             SectionTitle(title: "Keyboard control", symbol: "keyboard")
-                            Text("Click the remote, then use the arrow keys, Return for OK, Esc for Back, Space for play/pause, H for Home, M for mute and +/− for volume. Anywhere in the app: ⌃⌘ + arrows, Return, Delete, H, Space, +/−.").font(.callout).foregroundStyle(.secondary)
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), alignment: .leading, spacing: 8) {
+                                KeyHint(keys: "↑ ↓ ← →", action: "Move"); KeyHint(keys: "Return", action: "OK"); KeyHint(keys: "Esc", action: "Back")
+                                KeyHint(keys: "Space", action: "Play / Pause"); KeyHint(keys: "H", action: "Home"); KeyHint(keys: "M", action: "Mute")
+                                KeyHint(keys: "+ −", action: "Volume")
+                            }
+                            Text("Click the remote first. Anywhere in the app, hold ⌃⌘ with the same keys (Delete for Back).").font(.caption).foregroundStyle(.secondary)
                         }.card()
                         VStack(alignment: .leading, spacing: 8) {
                             SectionTitle(title: "Open on TV", symbol: "arrow.up.forward.app")
@@ -61,40 +164,25 @@ struct RemoteView: View {
                             }
                         }.card()
                     }.padding(.bottom, 20)
-                }.frame(maxWidth: 560)
+                }
             }
         }
     }
 
     var remote: some View {
         VStack(spacing: 18) {
-            HStack(spacing: 26) {
-                RemoteButton(key: .settings, size: 40, label: nil)
-                RemoteButton(key: .source, size: 40, label: nil)
-                RemoteButton(key: .sleep, size: 40, label: nil)
+            HStack(spacing: 12) {
+                RemoteButton(key: .settings, size: 40, labelled: true)
+                RemoteButton(key: .source, size: 40, labelled: true)
+                RemoteButton(key: .sleep, size: 40, labelled: true)
             }
-            ZStack {
-                Circle().fill(.thinMaterial).frame(width: 200, height: 200).overlay(Circle().strokeBorder(.white.opacity(0.1)))
-                VStack(spacing: 6) {
-                    RemoteButton(key: .up, size: 50)
-                    HStack(spacing: 6) {
-                        RemoteButton(key: .left, size: 50)
-                        Button { m.press(.ok) } label: {
-                            Text("OK").font(.headline).frame(width: 64, height: 64)
-                                .background(LinearGradient(colors: [Tint.cpu, Tint.memory], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
-                                .foregroundStyle(.white)
-                        }.buttonStyle(.plain).disabled(!m.online)
-                        RemoteButton(key: .right, size: 50)
-                    }
-                    RemoteButton(key: .down, size: 50)
-                }
+            DirectionPad()
+            HStack(spacing: 12) {
+                RemoteButton(key: .back, labelled: true)
+                RemoteButton(key: .home, labelled: true)
+                RemoteButton(key: .mute, labelled: true)
             }
-            HStack(spacing: 26) {
-                RemoteButton(key: .back, label: nil)
-                RemoteButton(key: .home, label: nil)
-                RemoteButton(key: .mute, label: nil)
-            }
-            HStack(spacing: 30) {
+            HStack(spacing: 20) {
                 VStack(spacing: 8) { RemoteButton(key: .volumeUp); Text("VOL").font(.caption2).foregroundStyle(.secondary); RemoteButton(key: .volumeDown) }
                 VStack(spacing: 8) {
                     HStack(spacing: 8) { RemoteButton(key: .rewind, size: 40); RemoteButton(key: .play, size: 40); RemoteButton(key: .pause, size: 40); RemoteButton(key: .forward, size: 40) }
@@ -102,18 +190,12 @@ struct RemoteView: View {
                 VStack(spacing: 8) { RemoteButton(key: .channelUp); Text("CH").font(.caption2).foregroundStyle(.secondary); RemoteButton(key: .channelDown) }
             }
         }
-        .padding(26)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 40, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 40, style: .continuous).strokeBorder(.white.opacity(0.08)))
+        .padding(.vertical, 24).frame(width: 362)
+        .surface(28)
         .focusable().focused($focused).focusEffectDisabled()
         .onKeyPress { press in
-            let map: [KeyEquivalent: RemoteKey] = [.upArrow: .up, .downArrow: .down, .leftArrow: .left, .rightArrow: .right, .return: .ok, .escape: .back, .delete: .back, .space: .play]
-            if let key = map[press.key] { m.press(key); return .handled }
-            if press.characters == "h" { m.press(.home); return .handled }
-            if press.characters == "m" { m.press(.mute); return .handled }
-            if press.characters == "+" || press.characters == "=" { m.press(.volumeUp); return .handled }
-            if press.characters == "-" { m.press(.volumeDown); return .handled }
-            return .ignored
+            guard let key = RemoteKey.from(press.key, press.characters) else { return .ignored }
+            m.press(key); return .handled
         }
         .onAppear { focused = true }
     }
@@ -170,7 +252,7 @@ struct TransportStatusBody: View {
             }
             Text((RemoteRouter.Transport(rawValue: transport) ?? .auto).detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .frame(width: 330).card()
+        .card().frame(width: 362)
     }
 }
 
@@ -190,8 +272,8 @@ struct TrackpadPanel: View {
             }
             ZStack {
                 TrackpadSurface(m: m, captured: $captured)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(captured ? Tint.cpu.opacity(0.10) : Color.secondary.opacity(0.08)))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(captured ? Tint.cpu.opacity(0.6) : .white.opacity(0.08), lineWidth: captured ? 2 : 1))
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(captured ? Tint.cpu.opacity(0.10) : Color.secondary.opacity(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(captured ? Tint.cpu.opacity(0.6) : Color(nsColor: .separatorColor), lineWidth: captured ? 2 : 1))
                 KeyFlash(remote: m.remote).allowsHitTesting(false)
                 if !captured {
                     VStack(spacing: 6) {
@@ -222,85 +304,80 @@ struct KeyFlash: View {
     }
 }
 
-struct PowerView: View {
+/// Wake, Standby and Restart, with the TV's current power state.
+struct PowerCard: View {
     @EnvironmentObject var m: Monitor
     var body: some View {
-        let r = m.report, tv = m.tv
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 22) {
-                    Image(systemName: "power").font(.system(size: 34, weight: .semibold))
-                        .foregroundStyle(m.online && r.power == "Awake" ? Tint.good : .secondary)
-                        .frame(width: 80, height: 80).background((m.online && r.power == "Awake" ? Tint.good : Color.secondary).opacity(0.14), in: Circle())
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(m.online ? (r.power == missing ? "On" : r.power) : "Not reachable").font(.title.bold())
-                        Text(m.online ? "Up for " + uptime(m.values["Uptime · h"]) + " · " + "\(r.val("power", "Wake Locks: size=")) apps keeping it awake" : "The TV may be in standby or off the network.").foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }.card()
-                HStack(spacing: 14) {
-                    action("Wake", "sun.max.fill", Tint.warn, "Turns the screen on. Uses ADB when the TV is still connected, otherwise a Wake-on-LAN packet.") { Task { await m.wake() } }
-                    action("Standby", "moon.fill", Tint.cpu, "Turns the screen off like the remote's power button.") { m.pending = .power(.standby) }.disabled(!m.editable)
-                    action("Restart", "arrow.clockwise.circle.fill", Tint.bad, "Restarts Android. Useful when the TV feels sluggish.") { m.pending = .power(.reboot) }.disabled(!m.editable)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    SectionTitle(title: "Remote power capabilities")
-                    Row(label: "Wake address saved", value: tv?.wake == nil ? "Not yet" : "Yes", note: "Saved on this Mac only, the first time the TV is seen awake.")
-                    if r.isSony { Row(label: "Sony network control apps", value: r["remotes"].isEmpty ? "Not found" : r["remotes"].lines.map { AppInfo.friendlyName($0.replacingOccurrences(of: "package:", with: "")) }.joined(separator: ", ")) }
-                    Row(label: "Screen saver after", value: Option.screenOff.label(r.val("options", "screen_off_timeout:")))
-                    Row(label: "Android sleep after", value: Option.sleep.label(r.val("options", "sleep_timeout:")))
-                    Label(r.isSony ? "For wake to work from standby, turn on Settings → Network & Internet → Remote Start on the TV. Wake-on-LAN over Wi-Fi depends on Sony firmware." : "For wake to work from standby, turn on Wake on LAN (or Network standby) in the TV's network settings. Support over Wi-Fi depends on the TV's firmware.", systemImage: "lightbulb.fill").font(.callout).foregroundStyle(.secondary)
-                    Button("Open Network settings on TV") { m.open(.wifi) }.disabled(!m.online)
-                }.card()
-            }.padding(.bottom, 20)
-        }
+        let r = m.report
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(title: "Power", symbol: "power")
+            Text(m.online ? (r.power == missing ? "On" : r.power) + " · up for " + uptime(m.values["Uptime · h"]) : "Not reachable. The TV may be in standby or off the network.").font(.callout).foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Button { Task { await m.wake() } } label: { Label("Wake", systemImage: "sun.max") }
+                    .help("Turns the screen on. Uses ADB when the TV is still connected, otherwise a Wake-on-LAN packet.")
+                Button { m.pending = .power(.standby) } label: { Label("Standby…", systemImage: "moon") }.disabled(!m.editable)
+                    .help("Turns the screen off like the remote's power button.")
+                Button { m.pending = .power(.reboot) } label: { Label("Restart…", systemImage: "arrow.clockwise.circle") }.disabled(!m.editable)
+                    .help("Restarts Android. Useful when the TV feels sluggish.")
+            }.controlSize(.large)
+        }.card()
     }
-    func action(_ title: String, _ symbol: String, _ tint: Color, _ detail: String, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: symbol).font(.title).foregroundStyle(tint)
-                Text(title).font(.headline)
-                Text(detail).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }.frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading).card(16)
-        }.buttonStyle(.plain)
+}
+
+/// What the TV supports for remote power-on, and its idle timers.
+struct PowerDetails: View {
+    @EnvironmentObject var m: Monitor
+    var body: some View {
+        let r = m.report
+        VStack(alignment: .leading, spacing: 6) {
+            SectionTitle(title: "Remote power capabilities")
+            Row(label: "Wake address saved", value: m.tv?.wake == nil ? "Not yet" : "Yes", note: "Saved on this Mac only, the first time the TV is seen awake.")
+            if r.isSony { Row(label: "Sony network control apps", value: r["remotes"].isEmpty ? "Not found" : r["remotes"].lines.map { AppInfo.friendlyName($0.replacingOccurrences(of: "package:", with: "")) }.joined(separator: ", ")) }
+            Row(label: "Apps keeping it awake", value: r.val("power", "Wake Locks: size="))
+            Row(label: "Screen saver after", value: Option.screenOff.label(r.val("options", "screen_off_timeout:")))
+            Row(label: "Android sleep after", value: Option.sleep.label(r.val("options", "sleep_timeout:")))
+            Label(r.isSony ? "For wake to work from standby, turn on Settings → Network & Internet → Remote Start on the TV. Wake-on-LAN over Wi-Fi depends on Sony firmware." : "For wake to work from standby, turn on Wake on LAN (or Network standby) in the TV's network settings. Support over Wi-Fi depends on the TV's firmware.", systemImage: "lightbulb").font(.callout).foregroundStyle(.secondary)
+            Button("Open Network settings on TV") { m.open(.wifi) }.disabled(!m.online)
+        }.card()
     }
 }
 
 struct SettingsView: View {
     @EnvironmentObject var m: Monitor
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Each change is checked before and after it runs. The original value is saved on this Mac so you can restore it. Picture modes and calibration stay on the TV.").font(.callout).foregroundStyle(.secondary)
-                ForEach(Array(Dictionary(grouping: Option.allCases, by: \.category).sorted { $0.key < $1.key }), id: \.key) { category, options in
-                    VStack(alignment: .leading, spacing: 14) {
-                        SectionTitle(title: category)
-                        ForEach(options) { option in SettingRow(option: option); if option != options.last { Divider() } }
-                    }.card()
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    SectionTitle(title: "More settings on the TV", subtitle: "opens the screen on your TV")
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 10) {
-                        ForEach(Screen.allCases.filter { $0 != .remote || m.report.isSony }) { s in
-                            Button { m.open(s) } label: { Label(s.title, systemImage: s.symbol).frame(maxWidth: .infinity, alignment: .leading) }.disabled(!m.online)
+        Later {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    Text("Each change is checked before and after it runs. The original value is saved on this Mac so you can restore it. Picture modes and calibration stay on the TV.").font(.callout).foregroundStyle(.secondary)
+                    ForEach(Array(Dictionary(grouping: Option.allCases, by: \.category).sorted { $0.key < $1.key }), id: \.key) { category, options in
+                        VStack(alignment: .leading, spacing: 14) {
+                            SectionTitle(title: category)
+                            ForEach(options) { option in SettingRow(option: option); if option != options.last { Divider() } }
+                        }.card()
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        SectionTitle(title: "More settings on the TV", subtitle: "opens the screen on your TV")
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 10) {
+                            ForEach(Screen.allCases.filter { $0 != .remote || m.report.isSony }) { s in
+                                Button { m.open(s) } label: { Label(s.title, systemImage: s.symbol).frame(maxWidth: .infinity, alignment: .leading) }.disabled(!m.online)
+                            }
                         }
-                    }
-                }.card()
-                VStack(alignment: .leading, spacing: 8) {
-                    SectionTitle(title: "Backup & restore", symbol: "externaldrive.badge.timemachine")
-                    Text("Save these settings to a file on your Mac, then restore them after a reset, a firmware update or on another TV. Only the values shown on this page are included.").font(.callout).foregroundStyle(.secondary)
-                    HStack {
-                        Button("Back Up Settings…") { backup() }.disabled(!m.online)
-                        Button("Restore from Backup…") { restore() }.disabled(!m.editable)
-                    }
-                }.card()
-                VStack(alignment: .leading, spacing: 6) {
-                    SectionTitle(title: "Change history", subtitle: "this session")
-                    if m.changes.isEmpty { Text("No changes yet.").foregroundStyle(.secondary) }
-                    ForEach(m.changes, id: \.self) { Text($0).font(.callout).textSelection(.enabled) }
-                }.card()
-            }.padding(.bottom, 20)
+                    }.card()
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionTitle(title: "Backup & restore", symbol: "externaldrive.badge.timemachine")
+                        Text("Save these settings to a file on your Mac, then restore them after a reset, a firmware update or on another TV. Only the values shown on this page are included.").font(.callout).foregroundStyle(.secondary)
+                        HStack {
+                            Button("Back Up Settings…") { backup() }.disabled(!m.online)
+                            Button("Restore from Backup…") { restore() }.disabled(!m.editable)
+                        }
+                    }.card()
+                    VStack(alignment: .leading, spacing: 6) {
+                        SectionTitle(title: "Change history", subtitle: "this session")
+                        if m.changes.isEmpty { Text("No changes yet.").foregroundStyle(.secondary) }
+                        ForEach(m.changes, id: \.self) { Text($0).font(.callout).textSelection(.enabled) }
+                    }.card()
+                }.padding(.bottom, 20)
+            }
         }
     }
 }
@@ -366,7 +443,7 @@ struct SettingRow: View {
                 if !option.choices.contains(where: { Double($0.0) == Double(current) }) { Text(current == missing ? "Not set" : current).tag(current) }
                 ForEach(option.choices, id: \.0) { Text($0.1).tag($0.0) }
             }
-            .pickerStyle(.segmented).labelsHidden().frame(width: CGFloat(option.choices.count) * 72)
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
             .disabled(!m.editable || Double(current) == nil)
         }
     }

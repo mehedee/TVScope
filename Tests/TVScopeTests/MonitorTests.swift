@@ -142,6 +142,12 @@ final class MonitorTests:XCTestCase {
         let tv = try XCTUnwrap(apps["com.apple.atve.sony.appletv"])
         XCTAssertEqual(tv.name, "Apple TV"); XCTAssertTrue(tv.disabled); XCTAssertTrue(tv.system)
         XCTAssertEqual(tv.disabledReason, "Disabled by Sony Select"); XCTAssertEqual(tv.cacheSize, 60)
+        XCTAssertFalse(tv.systemLocked)
+        r.fields["reason"] = "com.apple.atve.sony.appletv com.sony.dtv.sonyselect enabled=2"
+        XCTAssertEqual(r.computeApps().first { $0.package == tv.package }?.systemLocked, true)
+        r.fields["reason"] = "com.apple.atve.sony.appletv enabled=0"
+        let byDefault = try XCTUnwrap(r.computeApps().first { $0.package == tv.package })
+        XCTAssertFalse(byDefault.systemLocked); XCTAssertEqual(byDefault.disabledReason, "Disabled by firmware default")
         let idle = try XCTUnwrap(apps["com.example.idle"])
         XCTAssertEqual(idle.source, "Google Play"); XCTAssertTrue(idle.launchable); XCTAssertTrue(idle.running); XCTAssertEqual(idle.memoryKiB, 12234)
         XCTAssertEqual(apps["com.sony.gone"]?.installedForUser, false)

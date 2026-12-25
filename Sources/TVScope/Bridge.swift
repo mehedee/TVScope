@@ -51,6 +51,7 @@ struct Bridge {
             guard process.terminationStatus == 0 else {
                 if result.contains("unauthorized") { throw Failure("Approve the debugging prompt on the TV, then retry.") }
                 if result.contains("offline") || result.contains("not found") { throw Failure("TV offline. Check its power or network.") }
+                if result.contains("Shell cannot change component state") { throw Failure("Android refused: a system app turned this app off, so only the TV's own settings can enable it. Use App info on the TV.") }
                 if result.localizedCaseInsensitiveContains("denied") { throw Failure("Android denied this request.") }
                 if process.terminationReason == .uncaughtSignal { throw Failure("The TV took too long to answer.") }
                 throw Failure("The TV rejected the request. Check the connection and try again.")
@@ -104,7 +105,8 @@ struct Bridge {
     echo @top; top -b -n 1 -m 60 -o PID,%CPU,RES,S,NAME -s 2
     echo @blocked; ps -A -T -o S,NAME | awk '$1=="D"{print $2}'
     echo @front; dumpsys activity activities | grep 'mResumedActivity:' | head -1 | awk '{print $4}' | cut -d/ -f1
-    echo @media; dumpsys media_session | grep -E 'package=|active='
+    echo @media; dumpsys media_session | grep -E '^ *(package=|active=|state=PlaybackState|metadata:)'
+    echo @volume; dumpsys audio | grep -A9 '^- STREAM_MUSIC:' | grep -E '^ *(Muted|Max|streamVolume):'
     echo @user; pm list packages -3 -U --user 0
     echo @cached; for uid in $(pm list packages -3 -U --user 0 | cut -d: -f3 | head -60); do echo "$uid $(cmd activity get-uid-state "$uid")"; done
     echo @ime; settings get secure default_input_method | cut -d/ -f1
@@ -127,7 +129,9 @@ struct Bridge {
     echo @wm; wm size; wm density
     echo @options; \(Option.reads)
     echo @usb; dumpsys usb | grep num_connects | head -1
-    echo @events; logcat -b events -d -t 250 -s am_anr:I am_crash:I am_kill:I am_low_memory:I am_proc_start:I am_proc_died:I | awk -F, '/am_(anr|crash|kill|low_memory|proc_start|proc_died) *:/{split($1,a," ");print a[1],a[2],a[6],(a[6]~/am_proc_start/?$4:$3),(a[6]~/am_crash/?$5:"")}'
+    echo @eventclock; date '+%m-%d %H:%M:%S'; logcat -b events -d | grep -m1 -oE '^[0-9]+-[0-9]+ [0-9:.]+'
+    echo @events; { logcat -b events -d -s am_anr am_crash | tail -n 50; logcat -b events -d -s am_kill am_low_memory am_proc_start am_proc_died | tail -n 200; } | sort | awk -F, '/am_(anr|crash|kill|low_memory|proc_start|proc_died) *:/{split($1,a," ");k=a[6];sub(/:$/,"",k);r=(k=="am_crash"||k=="am_kill")?$5:"";sub(/\\]$/,"",r);n=(k=="am_proc_start")?$4:$3;print a[1],a[2],k,n,r}'
+    echo @usage; dumpsys usagestats -c 2>/dev/null | awk '/In-memory daily/{on=1;next} /In-memory weekly/{exit} on&&/beginTime=/{print $1} on&&/ totalTimeUsed=[1-9]/{sub(/package=/,"",$1);sub(/totalTimeUsed=/,"",$2);print $1,$2}'
     echo @gfx; dumpsys gfxinfo com.sony.dtv.tvx | grep -E 'Total frames rendered:|Janky frames:|percentile:' | head -6
     """
     static let identity = """
@@ -147,7 +151,7 @@ struct Bridge {
     echo @system; pm list packages -s --user 0
     echo @disabled; pm list packages -d --user 0
     echo @launch; cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER | grep / | cut -d/ -f1
-    echo @reason; for app in $(pm list packages -d --user 0 | cut -d: -f2 | grep -E '^[a-zA-Z0-9_.]+$' | head -40); do echo "$app $(dumpsys package "$app" | grep -m1 'lastDisabledCaller:' | cut -d: -f2)"; done
+    echo @reason; for app in $(pm list packages -d --user 0 | cut -d: -f2 | grep -E '^[a-zA-Z0-9_.]+$' | head -40); do d=$(dumpsys package "$app"); echo "$app $(echo "$d" | grep -m1 'lastDisabledCaller:' | cut -d: -f2) $(echo "$d" | grep -m1 'User 0:' | grep -o ' enabled=[0-9]')"; done
     echo @sizes; dumpsys diskstats | grep -E '^(Package Names|App Sizes|App Data Sizes|Cache Sizes): '
     """
 }

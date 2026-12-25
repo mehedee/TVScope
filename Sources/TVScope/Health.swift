@@ -67,7 +67,7 @@ import AppKit
     static func folder(in base: URL) -> URL {
         let dir = base.appendingPathComponent("TVScope", isDirectory: true)
         // Carry over history saved before the rename; fails harmlessly when there is none or TVScope already exists.
-        try? FileManager.default.moveItem(at: base.appendingPathComponent("TV-Monitor", isDirectory: true), to: dir)
+        try? FileManager.default.moveItem(at: base.appendingPathComponent(OldName.folder, isDirectory: true), to: dir)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -107,6 +107,13 @@ import AppKit
         // Collapse repeats of the same event within five minutes.
         if let last = events.last, last.kind == kind, last.detail == detail, time.timeIntervalSince(last.time) < 300 { return }
         events.append(Event(time: time, kind: kind, detail: detail))
+        dirty = true; save()
+    }
+
+    /// Records something found in the TV's log at the time it happened. The log is read again on every launch, so repeats are ignored.
+    func logged(_ kind: String, _ detail: String, at time: Date) {
+        guard !events.contains(where: { $0.kind == kind && $0.detail == detail && abs($0.time.timeIntervalSince(time)) < 300 }) else { return }
+        events.insert(Event(time: time, kind: kind, detail: detail), at: events.firstIndex { $0.time > time } ?? events.endIndex)
         dirty = true; save()
     }
 

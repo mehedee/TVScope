@@ -11,9 +11,12 @@ struct AppInfo: Identifiable, Hashable {
     var installedForUser = true
     var launchable = false
     var disabledBy: String?
+    /// Turned off by a system app (Android state 2). Android then refuses to enable it over ADB; only the TV's own settings can.
+    var systemLocked = false
     var appSize: Double?
     var dataSize: Double?
     var cacheSize: Double?
+    var screenTime: Double?
     var running = false
     var memoryKiB = 0
     var cpu = 0.0
@@ -78,8 +81,12 @@ extension Report {
         let disabled = Set(self["disabled"].lines.map { $0.replacingOccurrences(of: "package:", with: "") })
         let system = Set(self["system"].lines.map { $0.replacingOccurrences(of: "package:", with: "") })
         let launch = Set(self["launch"].lines)
-        var reasons = [String: String]()
-        for line in self["reason"].lines { let w = line.words; if w.count >= 2 { reasons[w[0]] = w[1] } }
+        var reasons = [String: String](), locked = Set<String>()
+        for line in self["reason"].lines {
+            let w = line.words
+            if w.count >= 2, !w[1].hasPrefix("enabled=") { reasons[w[0]] = w[1] }
+            if w.count >= 2, w.last == "enabled=2" { locked.insert(w[0]) }
+        }
         var sizes = [String: (Double?, Double?, Double?)]()
         func array(_ prefix: String) -> [String] {
             guard let line = self["sizes"].lines.first(where: { $0.hasPrefix(prefix + ": ") }) else { return [] }
@@ -114,6 +121,8 @@ extension Report {
             info.disabled = disabled.contains(name)
             info.launchable = launch.contains(name)
             info.disabledBy = reasons[name]
+            info.screenTime = screenTime[name]
+            info.systemLocked = info.disabled && locked.contains(name)
             if let s = sizes[name] { info.appSize = s.0; info.dataSize = s.1; info.cacheSize = s.2 }
             if let u = usage[name] { info.memoryKiB = u.0; info.cpu = u.1; info.running = u.2 }
             result[name] = info
@@ -122,7 +131,7 @@ extension Report {
     }
 }
 
-// MARK: - Free Up Memory
+// MARK: - Clean Up
 
 enum Verdict: String, CaseIterable { case recommended = "Recommended", review = "Review", protected = "Protected" }
 

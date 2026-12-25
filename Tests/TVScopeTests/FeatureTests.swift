@@ -4,6 +4,82 @@ import CryptoKit
 
 /// 0.3 features: remote queue and gestures, link routing, file server, protocols, health, backup, APK, brands.
 final class FeatureTests: XCTestCase {
+    func testNowPlaying() {
+        func session(_ package: String, _ active: Bool, _ state: Int, _ metadata: String) -> [String] {
+            ["package=\(package)", "active=\(active)", "state=PlaybackState {state=\(state), position=0, custom actions=[]}", "metadata: \(metadata)"]
+        }
+        let video = session("com.google.android.youtube.tv", true, 3, "size=5, description=Cats, dogs and birds, Animal Channel, null")
+        let idle = session("com.netflix.ninja", false, 1, "null")
+        let playing = NowPlaying.parse(video + idle, foreground: "com.google.android.youtube.tv")
+        XCTAssertEqual(playing, NowPlaying(package: "com.google.android.youtube.tv", title: "Cats, dogs and birds", detail: "Animal Channel", state: .playing))
+        // Background music wins over the app in front; a paused session elsewhere does not.
+        XCTAssertEqual(NowPlaying.parse(video, foreground: "com.example.app")?.package, "com.google.android.youtube.tv")
+        let paused = session("com.spotify.tv.android", true, 2, "null")
+        XCTAssertEqual(NowPlaying.parse(paused, foreground: "com.example.app"), NowPlaying(package: "com.example.app", state: .open))
+        XCTAssertEqual(NowPlaying.parse(paused, foreground: "com.spotify.tv.android"), NowPlaying(package: "com.spotify.tv.android", state: .paused))
+        XCTAssertNil(NowPlaying.parse([], foreground: missing))
+    }
+    func testScreenTimeAndVolume() throws {
+        var r = Report()
+        try r.ingest(MonitorTests().fixture + "\n" + MonitorTests().inventory + """
+
+        @usage
+        beginTime=1798107837334
+        com.example.idle 37107491
+        @volume
+        Muted: false
+        Max: 100
+        streamVolume:32
+        """)
+        XCTAssertEqual(r.screenTimeSince, Date(timeIntervalSince1970: 1798107837.334))
+        XCTAssertEqual(r.apps.first { $0.package == "com.example.idle" }?.screenTime.map(screenTime), "10 h 18 min")
+        XCTAssertNil(r.apps.first { $0.package == "com.android.systemui" }?.screenTime)
+        XCTAssertEqual(r.volume, "Volume 32 of 100")
+        XCTAssertEqual(screenTime(20), "Under 1 min"); XCTAssertEqual(screenTime(2_190), "36 min")
+        r.fields["volume"] = "Muted: true\nMax: 100\nstreamVolume:0"; XCTAssertEqual(r.volume, "Muted")
+        XCTAssertNil(Report().volume)
+    }
+    /// What people watch stays on screen: titles and screen time never reach the readings list, the CSV or the weekly report.
+    @MainActor func testViewingDataStaysPrivate() throws {
+        var r = Report()
+        try r.ingest(MonitorTests().fixture + "\n@front\ncom.example.idle\n@media\npackage=com.example.idle\nactive=true\nstate=PlaybackState {state=3}\nmetadata: description=Secret Show, null, null\n@usage\nbeginTime=1\ncom.example.idle 99000000")
+        XCTAssertEqual(r.nowPlaying?.title, "Secret Show")
+        XCTAssertFalse("\(r.metricGroups)".contains("Secret Show")); XCTAssertFalse("\(r.metricGroups)".contains("99000000"))
+        XCTAssertFalse(Monitor(id: "private-test", fleet: Fleet()).csvLine(r.sample).contains("Secret Show"))
+        XCTAssertFalse(r.sample.values.keys.contains { $0.localizedCaseInsensitiveContains("screen") })
+        let h = HealthStore(fingerprint: "private-test", persist: false); h.record(r.sample, online: true)
+        XCTAssertFalse(h.weeklyReport(name: "TV", model: "M").contains("Secret Show"))
+    }
+    func testWiFiShares() {
+        XCTAssertEqual(WiFiView.share(10, of: 90), "10.0%"); XCTAssertEqual(WiFiView.share(0, of: 2_889_995), "0.00%")
+        XCTAssertEqual(WiFiView.share(1, of: 2_889_995), "Under 0.01%"); XCTAssertEqual(WiFiView.share(nil, of: 1), missing)
+    }
+
+    func testEventLogTimesAndReasons() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var r = Report()
+        r.fields["eventclock"] = "01-01 00:10:00\n12-31 20:10:00.000"
+        r.fields["events"] = """
+        12-31 23:59:59.900 am_proc_died com.google.android.youtube.tv
+        12-31 23:10:00.000 am_crash com.example.app java.lang.IllegalStateException
+        01-01 00:00:00.000 am_kill com.google.android.youtube.tv empty for 4176s
+        01-01 00:00:00.300 am_proc_died com.google.android.youtube.tv
+        01-01 00:09:00.000 am_low_memory 5
+        01-01 00:09:30.000 am_unknown x
+        """
+        r.updateEvents(now: now)
+        XCTAssertEqual(r.events.map(\.kind), [.lowMemory, .stopped, .closed, .crash])
+        XCTAssertEqual(r.events.map { now.timeIntervalSince($0.date).rounded() }, [60, 600, 600, 3600])
+        XCTAssertEqual(r.events[1].reason, "Idle for 1 h 9 min")
+        XCTAssertEqual(r.eventsSince, now.addingTimeInterval(-4 * 3600))
+    }
+    @MainActor func testLoggedCrashesKeepTheirTimeAndDoNotRepeat() {
+        let h = HealthStore(fingerprint: "logged-test", persist: false), now = Date()
+        h.event("update", "A updated", at: now)
+        for _ in 0..<2 { h.logged("crash", "B crashed", at: now.addingTimeInterval(-3600)) }
+        XCTAssertEqual(h.events.map(\.detail), ["B crashed", "A updated"])
+    }
+
 
     @MainActor func testRemoteQueueMergesAndCaps() {
         let m = Monitor(id: "queue-test")
@@ -133,7 +209,7 @@ final class FeatureTests: XCTestCase {
     @MainActor func testHealthFolderMovesFromOldName() throws {
         let fm = FileManager.default, base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? fm.removeItem(at: base) }
-        let old = base.appendingPathComponent("TV-Monitor")
+        let old = base.appendingPathComponent(OldName.folder)
         try fm.createDirectory(at: old, withIntermediateDirectories: true)
         try Data("a".utf8).write(to: old.appendingPathComponent("health-x.json"))
         let moved = HealthStore.folder(in: base).appendingPathComponent("health-x.json")

@@ -9,11 +9,11 @@ struct Setup: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 16) {
-                    Image(systemName: "tv.and.mediabox.fill").font(.system(size: 34)).foregroundStyle(.white)
+                    Image(systemName: "tv.and.mediabox").font(.system(size: 34)).foregroundStyle(.white)
                         .frame(width: 70, height: 70)
-                        .background(LinearGradient(colors: [Tint.cpu, Tint.memory], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous)).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(m.online ? "Connected to \(m.tv?.name ?? m.report.brandModel)" : "Connect your TV").font(.largeTitle.bold())
+                        Text(m.online ? "Connected to \(m.tv?.name ?? m.report.brandModel)" : "Connect your TV").font(.title.weight(.semibold))
                         Text(m.online ? m.status : "TVScope talks to your Android TV over your home network. Nothing is installed on the TV.").foregroundStyle(.secondary)
                     }
                 }
@@ -53,7 +53,7 @@ struct Setup: View {
                     }
                     Text("Find the address on the TV under Settings → Network & Internet → your network.").font(.caption).foregroundStyle(.secondary)
                 }.card().disabled(fleet.busy)
-                if !fleet.notice.isEmpty { Label(fleet.notice, systemImage: "info.circle.fill").foregroundStyle(Tint.cpu).card() }
+                if !fleet.notice.isEmpty { Label(fleet.notice, systemImage: "info.circle").foregroundStyle(Tint.cpu).card() }
                 if !pairTarget.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         SectionTitle(title: "Pair with code", symbol: "number")
@@ -97,7 +97,7 @@ struct Setup: View {
     }
     func step(_ n: Int, _ title: String, _ detail: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Text("\(n)").font(.headline).foregroundStyle(.white).frame(width: 26, height: 26).background(Tint.cpu, in: Circle())
+            Text("\(n)").font(.headline).foregroundStyle(.white).frame(width: 26, height: 26).background(Color.accentColor, in: Circle())
             VStack(alignment: .leading, spacing: 2) { Text(title).fontWeight(.semibold); Text(detail).font(.callout).foregroundStyle(.secondary) }
         }
     }

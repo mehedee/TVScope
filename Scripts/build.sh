@@ -3,9 +3,8 @@
 # To notarize as well, set NOTARY_PROFILE to a profile saved with `xcrun notarytool store-credentials`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="0.4.0"
-BUILD="4"
-# The bundle ID below keeps the pre-rename name (TV-Monitor) so settings and permissions carry over.
+VERSION="0.5.0"
+BUILD="5"
 TOOLS="${ADB_DIR:-}"
 if [ -z "$TOOLS" ]; then
   for d in /opt/homebrew/share/android-commandlinetools/platform-tools "$HOME/Library/Android/sdk/platform-tools" /usr/local/share/android-commandlinetools/platform-tools; do
@@ -34,7 +33,8 @@ app="dist/TVScope.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" .build/TV.iconset
 swift Scripts/Icon.swift .build/TV.iconset
 iconutil -c icns .build/TV.iconset -o "$app/Contents/Resources/TV.icns"
-cp "$bin/TVScope" "$app/Contents/MacOS/TVScope"
+# SwiftPM records the deployment target as the SDK version, and macOS then draws the app with its pre-26 look (no glass).
+xcrun vtool -set-build-version macos 14.0 "$(xcrun --show-sdk-version)" -replace -output "$app/Contents/MacOS/TVScope" "$bin/TVScope"
 cp -R "$meta/out/Metadata.appintents" "$app/Contents/Resources/"
 # Bundled ADB keeps Google's own signature; its licence notice ships alongside.
 cp "$TOOLS/adb" "$app/Contents/MacOS/adb"
@@ -43,7 +43,7 @@ grep '^Pkg.Revision' "$TOOLS/source.properties" | cut -d= -f2 > "$app/Contents/R
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>local.mehedee.TVMonitor</string>
+<key>CFBundleIdentifier</key><string>local.mehedee.TVScope</string>
 <key>CFBundleName</key><string>TVScope</string>
 <key>CFBundleDisplayName</key><string>TVScope</string>
 <key>CFBundleExecutable</key><string>TVScope</string>

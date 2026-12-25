@@ -8,53 +8,24 @@ struct Dashboard: View {
         let v = m.values, r = m.report
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 4), spacing: 14) {
-                    StatTile(title: "CPU", value: fmt(v["CPU"], "%", 0), caption: "\(r.processor) · \(r.cores.count) cores", symbol: "cpu.fill", tint: Tint.cpu, history: m.history, key: "CPU", domain: 0...100)
-                    StatTile(title: "Memory", value: fmt(v["Available MiB"].map { $0 / 1024 }, " GB", 2) + " free", caption: "of " + fmt(v["Total MiB"].map { $0 / 1024 }, " GB", 2) + " usable RAM", symbol: "memorychip.fill", tint: Tint.memory, history: m.history, key: "Available MiB")
+                NowPlayingCard()
+                Hero(area: $area)
+                EqualHeightRow {
+                    StatTile(title: "CPU", value: fmt(v["CPU"], "%", 0), caption: "\(r.processor) · \(r.cores.count) cores", symbol: "cpu", tint: Tint.cpu, history: m.history, key: "CPU", domain: 0...100)
+                    StatTile(title: "Memory", value: fmt(v["Available MiB"].map { $0 / 1024 }, " GB", 2) + " free", caption: "of " + fmt(v["Total MiB"].map { $0 / 1024 }, " GB", 2) + " usable RAM", symbol: "memorychip", tint: Tint.memory, history: m.history, key: "Available MiB")
                     StatTile(title: "Wi-Fi", value: r.signal, caption: [r.ssid == missing ? nil : r.ssid, r.band == missing ? nil : r.band, fmt(v["Wi-Fi"], " dBm", 0)].compactMap { $0 }.joined(separator: " · "), symbol: "wifi", tint: Tint.network, history: m.history, key: "Wi-Fi")
-                    StatTile(title: "Network", value: fmt(v["Download"], " Mbps", 1), caption: "Download now · upload " + fmt(v["Upload"], " Mbps", 1), symbol: "arrow.down.circle.fill", tint: Tint.upload, history: m.history, key: "Download")
+                    StatTile(title: "Storage", value: fmt(v["Storage free"], " GB", 1) + " free", caption: "of " + fmt(v["Storage total"], " GB", 1) + " for apps and data", symbol: "internaldrive", tint: Tint.storage)
                 }
-                HStack(alignment: .top, spacing: 14) {
-                    Health(area: $area).frame(maxWidth: .infinity)
-                    VStack(alignment: .leading, spacing: 12) {
-                        SectionTitle(title: "Live activity", subtitle: "last \(m.history.count) samples")
-                        TrendChart(history: m.history, keys: [("CPU", Tint.cpu), ("Memory", Tint.memory)], height: 150, domain: 0...100, unit: "%")
-                        HStack(spacing: 16) {
-                            Label("CPU", systemImage: "circle.fill").foregroundStyle(Tint.cpu)
-                            Label("Memory in use", systemImage: "circle.fill").foregroundStyle(Tint.memory)
-                        }.font(.caption).labelStyle(DotLabel())
-                    }.card().frame(maxWidth: .infinity)
-                }
-                HStack(alignment: .top, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        SectionTitle(title: "Busiest apps right now")
-                        ForEach(r.apps.filter(\.running).sorted { ($0.cpu, $0.memoryKiB) > ($1.cpu, $1.memoryKiB) }.prefix(5)) { app in
-                            HStack(spacing: 10) {
-                                AppTile(name: app.name, package: app.package, size: 28)
-                                Text(app.name).lineLimit(1)
-                                Spacer()
-                                Text(bytes(Double(app.memoryKiB) * 1024)).foregroundStyle(.secondary).monospacedDigit()
-                                Text(fmt(app.cpu, "%", 0)).monospacedDigit().frame(width: 44, alignment: .trailing)
-                            }
-                        }
-                        Button("All processes →") { area = .processes }.buttonStyle(.link)
-                    }.card().frame(maxWidth: .infinity)
-                    VStack(alignment: .leading, spacing: 10) {
-                        SectionTitle(title: "At a glance")
-                        Row(label: "Storage", value: fmt(v["Storage free"], " GB", 1) + " free of " + fmt(v["Storage total"], " GB", 1))
-                        Row(label: "Bluetooth", value: r.bluetoothState + " · " + fmt(v["Bonded"], " paired", 0))
-                        Row(label: "Remote", value: r.remoteSummary)
-                        Row(label: "Up for", value: uptime(v["Uptime · h"]))
-                        Row(label: "Android", value: r.android + " · " + r.val("id", "ro.build.version.security_patch:"))
-                        Row(label: "Free-up suggestion", value: suggestion(r))
-                    }.card().frame(maxWidth: .infinity)
-                }
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionTitle(title: "Live activity", subtitle: m.history.first.map { "since " + $0.time.formatted(date: .omitted, time: .shortened) } ?? "")
+                    TrendChart(history: m.history, keys: [("CPU", Tint.cpu), ("Memory", Tint.memory)], height: 150, domain: 0...100, unit: "%")
+                    HStack(spacing: 16) {
+                        Label("CPU", systemImage: "circle.fill").foregroundStyle(Tint.cpu)
+                        Label("Memory in use", systemImage: "circle.fill").foregroundStyle(Tint.memory)
+                    }.font(.caption).labelStyle(DotLabel())
+                }.card()
             }.padding(.bottom, 20)
         }
-    }
-    func suggestion(_ r: Report) -> String {
-        let n = r.memoryPlan.filter { $0.verdict == .recommended }
-        return n.isEmpty ? "Nothing to free" : "\(n.count) idle app\(n.count == 1 ? "" : "s") · " + bytes(Double(n.map(\.kib).reduce(0, +)) * 1024)
     }
 }
 func uptime(_ hours: Double?) -> String {
@@ -64,82 +35,123 @@ func uptime(_ hours: Double?) -> String {
 }
 struct DotLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 5) { configuration.icon.imageScale(.small); configuration.title.foregroundStyle(.secondary) }
+        HStack(spacing: 5) { configuration.icon.imageScale(.small); configuration.title.foregroundStyle(Color.secondary) }
     }
 }
 
-/// "Is anything wrong?" — plain-language checks with a link to the page that explains more.
-struct Health: View {
-    @EnvironmentObject var m: Monitor
-    @Binding var area: Area?
-    var items: [(String, String, Color, Area)] {
-        let v = m.values, r = m.report
-        var out = [(String, String, Color, Area)]()
-        let mem = v["Memory"] ?? 0
-        out.append(mem > 85 ? ("Memory is tight", "\(Int(mem))% in use. Free Up Memory can help.", Tint.warn, .freeMemory) : ("Memory is healthy", fmt(v["Available MiB"], " MiB", 0) + " available", Tint.good, .memory))
-        let cpu = v["CPU"] ?? 0
-        out.append(cpu > 85 ? ("CPU is busy", "\(Int(cpu))% in use", Tint.warn, .cpu) : ("CPU is relaxed", fmt(v["CPU"], "%", 0) + " in use", Tint.good, .cpu))
-        let rssi = v["Wi-Fi"]
-        out.append(rssi.map { $0 < -72 } == true ? ("Wi-Fi is weak", fmt(rssi, " dBm", 0) + " · move the router closer or use 5 GHz", Tint.warn, .wifi) : ("Wi-Fi is \(r.signal.lowercased())", r.band + " · " + fmt(v["Link Mbps"], " Mbps link", 0), Tint.good, .wifi))
-        let free = v["Storage free"] ?? 99
-        out.append(free < 0.8 ? ("Storage almost full", fmt(free, " GB", 1) + " left", Tint.bad, .storage) : ("Storage OK", fmt(free, " GB", 1) + " free", Tint.good, .storage))
-        let crashes = r.events.filter { $0.contains("am_crash") || $0.contains("am_anr") }.count
-        out.append(crashes > 0 ? ("\(crashes) recent app crash\(crashes == 1 ? "" : "es")", "See the event log", Tint.warn, .events) : ("No recent crashes", "In the last 250 Android events", Tint.good, .events))
-        if !m.redisabled.isEmpty { out.append(("Firmware re-disabled an app", m.redisabled.map(AppInfo.friendlyName).joined(separator: ", "), Tint.warn, .disabled)) }
+/// One plain-language check. `unknown` means the TV hasn't reported the reading, which is not the same as healthy.
+struct HealthCheck: Identifiable {
+    enum State { case good, unknown, warn, bad
+        var color: Color { switch self { case .good: Tint.good; case .unknown: .secondary; case .warn: Tint.warn; case .bad: Tint.bad } }
+        var symbol: String { switch self { case .good: "checkmark.circle.fill"; case .unknown: "questionmark.circle"; case .warn, .bad: "exclamationmark.circle.fill" } }
+    }
+    let state: State
+    let title: String
+    let detail: String
+    let area: Area
+    /// The All Apps list to show when the check opens that page.
+    var appFilter: String?
+    var id: String { title }
+
+    static func all(_ v: [String: Double], _ r: Report, redisabled: [String]) -> [HealthCheck] {
+        func unknown(_ name: String, _ area: Area) -> HealthCheck { .init(state: .unknown, title: "No \(name) reading", detail: "The TV hasn't reported this yet", area: area) }
+        var out = [HealthCheck]()
+        if let mem = v["Memory"] {
+            out.append(mem > 85 ? .init(state: .warn, title: "Memory is tight", detail: "\(Int(mem))% in use. Clean Up can help.", area: .cleanUp)
+                       : .init(state: .good, title: "Memory is healthy", detail: fmt(v["Available MiB"], " MB", 0) + " available", area: .memory))
+        } else { out.append(unknown("memory", .memory)) }
+        if let cpu = v["CPU"] {
+            out.append(.init(state: cpu > 85 ? .warn : .good, title: cpu > 85 ? "CPU is busy" : "CPU is relaxed", detail: "\(Int(cpu))% on average", area: .cpu))
+        } else { out.append(unknown("CPU", .cpu)) }
+        if let rssi = v["Wi-Fi"], rssi < 0, rssi > -127 {
+            out.append(rssi < -72 ? .init(state: .warn, title: "Wi-Fi is weak", detail: fmt(rssi, " dBm", 0) + " · move the router closer or use 5 GHz", area: .wifi)
+                       : .init(state: .good, title: "Wi-Fi is \(r.signal.lowercased())", detail: r.band + " · " + fmt(v["Link Mbps"], " Mbps link", 0), area: .wifi))
+        } else { out.append(.init(state: .unknown, title: "No Wi-Fi reading", detail: "Normal when the TV uses a network cable", area: .wifi)) }
+        if let free = v["Storage free"] {
+            out.append(.init(state: free < 0.8 ? .bad : .good, title: free < 0.8 ? "Storage almost full" : "Storage OK", detail: fmt(free, " GB", 1) + (free < 0.8 ? " left" : " free"), area: .storage))
+        } else { out.append(unknown("storage", .storage)) }
+        let day = Date().addingTimeInterval(-86400), since = max(r.eventsSince ?? day, day)
+        let problems = r.events.filter { $0.isProblem && $0.date >= day }, crashes = problems.count
+        if r.fields["events"] == nil { out.append(.init(state: .unknown, title: "No event log yet", detail: "The TV hasn't reported recent crashes", area: .events)) }
+        else {
+            out.append(crashes > 0 ? .init(state: .warn, title: "\(crashes) recent app crash\(crashes == 1 ? "" : "es")", detail: "Latest: \(problems[0].name), \(when(problems[0].date))", area: .events)
+                       : .init(state: .good, title: "No recent crashes", detail: "Checked back to " + when(since), area: .events))
+        }
+        if !redisabled.isEmpty { out.append(.init(state: .warn, title: "Firmware re-disabled an app", detail: redisabled.map(AppInfo.friendlyName).joined(separator: ", "), area: .apps, appFilter: "Disabled")) }
         return out
     }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(title: "TV health")
-            ForEach(items, id: \.0) { title, detail, color, target in
-                Button { area = target } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: color == Tint.good ? "checkmark.circle.fill" : "exclamationmark.circle.fill").foregroundStyle(color).font(.title3)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(title).fontWeight(.medium)
-                            Text(detail).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            }
-        }.card()
+    static func summary(_ checks: [HealthCheck], online: Bool) -> (state: State, title: String) {
+        guard online else { return (.unknown, "Your TV is offline") }
+        let problems = checks.filter { $0.state == .warn || $0.state == .bad }
+        if problems.count == 1 { return (problems[0].state, problems[0].title) }
+        if !problems.isEmpty { return (problems.contains { $0.state == .bad } ? .bad : .warn, "\(problems.count) things need attention") }
+        return checks.contains { $0.state == .good } ? (.good, "Your TV is running well") : (.unknown, "Waiting for the first readings")
+    }
+}
+extension Monitor {
+    var healthChecks: [HealthCheck] {
+        var v = values
+        v["CPU"] = recentCPU
+        return HealthCheck.all(v, report, redisabled: redisabled)
     }
 }
 
 struct CPUView: View {
     @EnvironmentObject var m: Monitor
+    @State private var listing = false
     var body: some View {
+        if listing {
+            VStack(alignment: .leading, spacing: 12) {
+                Button { listing = false } label: { Label("CPU overview", systemImage: "chevron.left") }.buttonStyle(.link)
+                Processes()
+            }
+        } else { overview }
+    }
+    private var overview: some View {
         let v = m.values, r = m.report
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 14) {
                     ZStack {
                         Ring(value: v["CPU"], tint: Tint.cpu, width: 12)
                         VStack(spacing: 0) {
-                            Text(fmt(v["CPU"], "%", 0)).font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+                            Text(fmt(v["CPU"], "%", 0).dashed).font(.system(size: 30, weight: .semibold)).monospacedDigit()
                             Text("in use").font(.caption).foregroundStyle(.secondary)
                         }
                     }.frame(width: 130, height: 130).padding(8)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(r.processor).font(.title2.bold())
-                        Text("\(r.cores.count) × ARM \(r.cpuCore) · up to \(fmt(r.maxClock, " GHz", 1)) · \(r.gpu) graphics").foregroundStyle(.secondary)
+                        Text(r.processor == missing ? "Processor" : r.processor).font(.title2.weight(.semibold))
+                        Text("\(r.cores.count) × ARM \(r.cpuCore) · up to \(fmt(r.maxClock, " GHz", 1)) · \(r.gpu) graphics".dashed).foregroundStyle(.secondary)
                         Row(label: "Current clock", value: fmt(v["Clock MHz"], " MHz", 0))
                         Row(label: "Waiting on storage (I/O wait)", value: fmt(v["I/O wait"], "%", 1))
-                        Row(label: "Load average (1 / 5 / 15 min)", value: r["load"].words.prefix(3).joined(separator: " / "), note: "Counts tasks running or waiting. On a 4-core TV, a load above 4 means work is queuing.")
+                        Row(label: "Load average (1 / 5 / 15 min)", value: r["load"].words.prefix(3).joined(separator: " / "), note: "Counts tasks running or waiting. \(r.blocked.count) hardware threads are waiting now and are included, so a high number is normal on this TV.")
                     }
                 }.card()
                 VStack(alignment: .leading, spacing: 10) {
                     SectionTitle(title: "CPU history", subtitle: "% of all cores")
                     TrendChart(history: m.history, keys: [("CPU", Tint.cpu), ("I/O wait", Tint.warn)], height: 170, domain: 0...100, unit: "%")
                 }.card()
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: max(r.cores.count, 1)), spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        SectionTitle(title: "Busiest apps right now")
+                        Button("All processes →") { listing = true }.buttonStyle(.link)
+                    }
+                    ForEach(r.apps.filter(\.running).sorted { ($0.cpu, $0.memoryKiB) > ($1.cpu, $1.memoryKiB) }.prefix(8)) { app in
+                        HStack(spacing: 10) {
+                            AppTile(name: app.name, package: app.package, size: 28)
+                            Text(app.name).lineLimit(1)
+                            Spacer()
+                            Text(bytes(Double(app.memoryKiB) * 1024)).foregroundStyle(.secondary).monospacedDigit()
+                            Text(fmt(app.cpu, "%", 0).dashed).monospacedDigit().frame(width: 44, alignment: .trailing)
+                        }
+                    }
+                }.card()
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: min(max(r.cores.count, 1), 4)), spacing: 14) {
                     ForEach(r.cores, id: \.self) { core in
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Core " + core.dropFirst(3)).font(.subheadline.weight(.semibold))
-                            Text(fmt(v[core], "%", 0)).font(.title2.bold()).monospacedDigit()
-                            TrendChart(history: m.history, keys: [(core, Tint.forName(core))], height: 50, domain: 0...100, axis: false)
+                            Text(fmt(v[core], "%", 0).dashed).font(.title2.weight(.semibold)).monospacedDigit()
+                            Sparkline(history: m.history, key: core, color: Tint.cpu, domain: 0...100).frame(height: 50)
                         }.card(14)
                     }
                 }
@@ -163,11 +175,11 @@ struct MemoryView: View {
         let total = v["Total MiB"] ?? 0, avail = v["Available MiB"] ?? 0
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 14) {
-                    StatTile(title: "Usable RAM", value: fmt(total / 1024, " GB", 2), caption: "Installed RAM minus what the video and tuner hardware reserve", symbol: "memorychip.fill", tint: Tint.memory)
-                    StatTile(title: "Available", value: fmt(avail, " MB", 0), caption: "Free now plus memory Android can reclaim instantly", symbol: "checkmark.circle.fill", tint: Tint.good)
-                    StatTile(title: "In use", value: fmt(v["Used MiB"], " MB", 0), caption: fmt(v["Memory"], "% of usable RAM", 0), symbol: "chart.pie.fill", tint: Tint.level(v["Memory"]))
-                    StatTile(title: "Memory paging", value: paging(v), caption: fmt(v["Swap MiB"], " MB", 0) + " compressed swap, " + fmt(v["Swap"], "% used", 0) + " (normal when full)", symbol: "arrow.triangle.2.circlepath", tint: (v["Swap in/s"] ?? 0) + (v["Swap out/s"] ?? 0) > 1500 ? Tint.warn : Tint.network)
+                EqualHeightRow {
+                    StatTile(title: "Usable RAM", value: fmt(v["Total MiB"].map { $0 / 1024 }, " GB", 2), caption: "Installed RAM minus what the video and tuner hardware reserve", symbol: "memorychip")
+                    StatTile(title: "Available", value: fmt(v["Available MiB"], " MB", 0), caption: "Free now plus memory Android can reclaim instantly", symbol: "checkmark.circle.fill")
+                    StatTile(title: "In use", value: fmt(v["Used MiB"], " MB", 0), caption: fmt(v["Memory"], "% of usable RAM", 0), symbol: "chart.pie", tint: Tint.level(v["Memory"]))
+                    StatTile(title: "Memory paging", value: paging(v), caption: fmt(v["Swap MiB"], " MB", 0) + " compressed swap, " + fmt(v["Swap"], "% used", 0) + " (normal when full)", symbol: "arrow.triangle.2.circlepath", tint: (v["Swap in/s"] ?? 0) + (v["Swap out/s"] ?? 0) > 1500 ? Tint.warn : .secondary)
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     SectionTitle(title: "Available memory", subtitle: "MB")
@@ -185,15 +197,11 @@ struct MemoryView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         SectionTitle(title: "Memory by Android category")
-                        Button("Free Up Memory →") { area = .freeMemory }.buttonStyle(.borderedProminent)
+                        Button("Clean Up →") { area = .cleanUp }.buttonStyle(.borderedProminent)
                     }
                     let groups = Dictionary(grouping: r.processes.filter { $0.pss != nil && $0.group != nil }, by: { $0.group! })
                         .map { ($0.key, $0.value.compactMap(\.pss).reduce(0, +)) }.sorted { $0.1 > $1.1 }
-                    Chart(groups, id: \.0) { g in
-                        BarMark(x: .value("MB", Double(g.1) / 1024), y: .value("Group", MemoryView.explain(g.0)))
-                            .foregroundStyle(g.0 == "Cached" ? Tint.good : Tint.memory).cornerRadius(4)
-                            .annotation(position: .trailing) { Text(fmt(Double(g.1) / 1024, " MB", 0)).font(.caption).foregroundStyle(.secondary) }
-                    }.frame(height: CGFloat(max(groups.count, 1)) * 26)
+                    BarRows(rows: groups.map { g in (MemoryView.explain(g.0), [(Double(g.1) / 1024, g.0 == "Cached" ? Tint.good : Tint.memory)]) }, unit: " MB")
                     Text("Cached apps are idle and are the first memory Android reclaims, so they are safe to free.").font(.caption).foregroundStyle(.secondary)
                 }.card()
             }.padding(.bottom, 20)
@@ -225,13 +233,14 @@ struct StorageView: View {
     var body: some View {
         let v = m.values, apps = m.report.apps
         let free = v["Storage free"], total = v["Storage total"]
-        let used = (total ?? 0) - (free ?? 0)
+        let used = total.flatMap { t in free.map { t - $0 } }
+        let full = total.flatMap { t in used.map { $0 / max(t, 0.01) * 100 } }
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 14) {
-                    StatTile(title: "Free space", value: fmt(free, " GB", 2), caption: "of " + fmt(total, " GB", 1) + " for apps and data", symbol: "internaldrive.fill", tint: Tint.storage)
-                    StatTile(title: "Used", value: fmt(used, " GB", 2), caption: fmt(total.map { used / max($0, 0.01) * 100 }, "% full", 0), symbol: "chart.pie.fill", tint: Tint.level(total.map { used / max($0, 0.01) * 100 }, warn: 80, bad: 92))
-                    StatTile(title: "App cache", value: bytes(apps.compactMap(\.cacheSize).reduce(0, +)), caption: "Temporary files apps can rebuild", symbol: "trash.fill", tint: Tint.warn)
+                EqualHeightRow {
+                    StatTile(title: "Free space", value: fmt(free, " GB", 2), caption: "of " + fmt(total, " GB", 1) + " for apps and data", symbol: "internaldrive")
+                    StatTile(title: "Used", value: fmt(used, " GB", 2), caption: fmt(full, "% full", 0), symbol: "chart.pie", tint: Tint.level(full, warn: 80, bad: 92))
+                    StatTile(title: "App cache", value: bytes(apps.compactMap(\.cacheSize).reduce(0, +)), caption: "Temporary files apps can rebuild", symbol: "trash")
                 }
                 HStack {
                     Text("Android updates these sizes periodically, so they can be a few minutes old.").font(.callout).foregroundStyle(.secondary)
@@ -241,15 +250,12 @@ struct StorageView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     SectionTitle(title: "Largest apps")
                     let top = apps.filter { ($0.appSize ?? 0) + ($0.dataSize ?? 0) > 0 }.sorted { ($0.appSize ?? 0) + ($0.dataSize ?? 0) + ($0.cacheSize ?? 0) > ($1.appSize ?? 0) + ($1.dataSize ?? 0) + ($1.cacheSize ?? 0) }.prefix(12)
-                    Chart {
-                        ForEach(Array(top)) { a in
-                            BarMark(x: .value("Size", (a.appSize ?? 0) / 1e6), y: .value("App", a.name)).foregroundStyle(by: .value("Type", "App"))
-                            BarMark(x: .value("Size", (a.dataSize ?? 0) / 1e6), y: .value("App", a.name)).foregroundStyle(by: .value("Type", "Data"))
-                            BarMark(x: .value("Size", (a.cacheSize ?? 0) / 1e6), y: .value("App", a.name)).foregroundStyle(by: .value("Type", "Cache"))
-                        }
-                    }
-                    .chartForegroundStyleScale(["App": Tint.cpu, "Data": Tint.memory, "Cache": Tint.warn])
-                    .chartXAxisLabel("MB").frame(height: CGFloat(max(top.count, 1)) * 26 + 40)
+                    BarRows(rows: top.map { a in (a.name, [((a.appSize ?? 0) / 1e6, Tint.cpu), ((a.dataSize ?? 0) / 1e6, Tint.memory), ((a.cacheSize ?? 0) / 1e6, Tint.warn)]) }, unit: " MB")
+                    HStack(spacing: 16) {
+                        Label("App", systemImage: "circle.fill").foregroundStyle(Tint.cpu)
+                        Label("Data", systemImage: "circle.fill").foregroundStyle(Tint.memory)
+                        Label("Cache", systemImage: "circle.fill").foregroundStyle(Tint.warn)
+                    }.font(.caption).labelStyle(DotLabel())
                 }.card()
             }.padding(.bottom, 20)
         }
@@ -284,26 +290,29 @@ struct Processes: View {
         }.map(ProcessItem.init).sorted(using: sortOrder)
     }
     var body: some View {
+        let rows = rows
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Picker("", selection: $scope) { ForEach(["Apps", "System", "Kernel", "Waiting", "Installed by you", "All"], id: \.self) { Text($0) } }.pickerStyle(.segmented).frame(maxWidth: 520)
+                Picker("Show", selection: $scope) { ForEach(["Apps", "System", "Kernel", "Waiting", "Installed by you", "All"], id: \.self) { Text($0) } }.fixedSize()
                 Spacer()
-                TextField("Search name or PID", text: $query).textFieldStyle(.roundedBorder).frame(width: 220)
+                TextField("Search name or PID", text: $query).textFieldStyle(.roundedBorder).frame(minWidth: 120, maxWidth: 220)
                 Text("\(rows.count)").foregroundStyle(.secondary).monospacedDigit()
             }
-            Table(rows, selection: $selected, sortOrder: $sortOrder) {
-                TableColumn("Name", value: \.name) { p in
-                    HStack(spacing: 8) {
-                        if p.row.name.packagePart.isPackage { AppTile(name: p.name, package: p.row.name.packagePart, size: 20) }
-                        else { Image(systemName: p.row.kernel ? "gearshape.2" : "terminal").frame(width: 20).foregroundStyle(.secondary) }
-                        Text(p.name).lineLimit(1)
-                    }
-                }.width(min: 200, ideal: 300)
-                TableColumn("CPU", value: \.cpu) { Text(fmt($0.row.cpu, "%")).monospacedDigit() }.width(60)
-                TableColumn("Memory", value: \.pss) { Text($0.row.pss == nil ? "—" : $0.row.memory).monospacedDigit() }.width(85)
-                TableColumn("Android class", value: \.group) { Text($0.group).foregroundStyle(.secondary) }.width(140)
-                TableColumn("State") { Text($0.row.stateLabel) }.width(110)
-                TableColumn("PID") { Text(String($0.row.id)).monospacedDigit().foregroundStyle(.secondary) }.width(55)
+            Later {
+                Table(rows, selection: $selected, sortOrder: $sortOrder) {
+                    TableColumn("Name", value: \.name) { p in
+                        HStack(spacing: 8) {
+                            if p.row.name.packagePart.isPackage { AppTile(name: p.name, package: p.row.name.packagePart, size: 20) }
+                            else { Image(systemName: p.row.kernel ? "gearshape.2" : "terminal").frame(width: 20).foregroundStyle(.secondary) }
+                            Text(p.name).lineLimit(1)
+                        }
+                    }.width(min: 200, ideal: 300)
+                    TableColumn("CPU", value: \.cpu) { Text(fmt($0.row.cpu, "%").dashed).monospacedDigit() }.width(60)
+                    TableColumn("Memory", value: \.pss) { Text($0.row.pss == nil ? "—" : $0.row.memory).monospacedDigit() }.width(85)
+                    TableColumn("Android class", value: \.group) { Text($0.group).foregroundStyle(.secondary) }.width(140)
+                    TableColumn("State") { Text($0.row.stateLabel) }.width(110)
+                    TableColumn("PID") { Text(String($0.row.id)).monospacedDigit().foregroundStyle(.secondary) }.width(55)
+                }
             }
             .overlay { if rows.isEmpty { Empty(title: "No matching processes", symbol: "magnifyingglass") } }
             if let row = m.report.processes.first(where: { $0.id == selected }) { ProcessDetail(row: row) }
@@ -324,8 +333,8 @@ struct ProcessDetail: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(package.isPackage ? AppInfo.friendlyName(package) : row.name).font(.headline)
                 Text(row.name + " · PID \(row.id) · UID \(row.uid) · priority \(row.nice)").font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-                if let plan { Label(plan.reason, systemImage: plan.verdict == .protected ? "lock.fill" : "leaf.fill").font(.callout).foregroundStyle(plan.verdict == .protected ? .secondary : Tint.good) }
-                else { Label(row.kernel ? "Kernel thread · managed by Linux" : "System service · managed by Android", systemImage: "lock.fill").font(.callout).foregroundStyle(.secondary) }
+                if let plan { Label(plan.reason, systemImage: plan.verdict == .protected ? "lock" : "leaf").font(.callout).foregroundStyle(plan.verdict == .protected ? .secondary : Tint.good) }
+                else { Label(row.kernel ? "Kernel thread · managed by Linux" : "System service · managed by Android", systemImage: "lock").font(.callout).foregroundStyle(.secondary) }
             }
             Spacer()
             if let app, package.isPackage {

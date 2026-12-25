@@ -2,51 +2,65 @@ import SwiftUI
 
 struct AppsView: View {
     @EnvironmentObject var m: Monitor
-    let disabledOnly: Bool
     @State var query = ""
-    @State var filter = "Installed"
     @State var sort = "Name"
     @State var selected: String?
     var apps: [AppInfo] {
         m.report.apps.filter { a in
-            if disabledOnly { return a.disabled || !a.installedForUser }
             guard query.isEmpty || a.name.localizedCaseInsensitiveContains(query) || a.package.localizedCaseInsensitiveContains(query) else { return false }
-            switch filter {
+            switch m.appFilter {
             case "Installed": return !a.system
             case "TV apps": return a.launchable
             case "Running": return a.running
             case "System": return a.system && a.installedForUser && !a.disabled
-            case "Disabled": return a.disabled
+            case "Disabled": return a.disabled || !a.installedForUser
             default: return true
             }
         }.sorted { a, b in
             switch sort {
             case "Memory": a.memoryKiB > b.memoryKiB
             case "Storage": (a.appSize ?? 0) + (a.dataSize ?? 0) > (b.appSize ?? 0) + (b.dataSize ?? 0)
+            case "Screen time": (a.screenTime ?? 0) > (b.screenTime ?? 0)
             case "Cache": (a.cacheSize ?? 0) > (b.cacheSize ?? 0)
             default: a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
             }
         }
     }
     var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Picker("Show", selection: $m.appFilter) {
+                    ForEach(["Installed", "TV apps", "Running", "System", "Disabled", "All"], id: \.self) { name in
+                        Text(name == "Disabled" ? "Disabled (\(m.report.apps.filter { $0.disabled || !$0.installedForUser }.count))" : name)
+                    }
+                }.fixedSize()
+                Spacer()
+                TextField("Search apps", text: $query).textFieldStyle(.roundedBorder).frame(minWidth: 120, maxWidth: 220)
+                Picker("Sort by", selection: $sort) { ForEach(["Name", "Screen time", "Memory", "Storage", "Cache"], id: \.self) { Text($0) } }.fixedSize()
+            }
+            if m.appFilter == "Disabled" {
+                Text("Apps switched off by firmware, a setup step or you. Enabling restores the app's interface on the TV; streaming services can still refuse playback outside their region.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            content
+        }
+        .onAppear { if selected == nil { selected = apps.first?.package } }
+        .onChange(of: m.appFilter) { if !apps.contains(where: { $0.package == selected }) { selected = apps.first?.package } }
+    }
+    private func caption(_ app: AppInfo) -> String {
+        if m.appFilter == "Disabled" { return app.disabledReason ?? app.status }
+        if sort == "Screen time" { return app.screenTime.map(screenTime) ?? "Not used" }
+        return app.package
+    }
+    var content: some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 10) {
-                if disabledOnly {
-                    Text("Apps switched off by firmware, a setup step or you. Enabling restores the app's interface on the TV; streaming services can still refuse playback outside their region.")
-                        .font(.callout).foregroundStyle(.secondary)
-                } else {
-                    HStack {
-                        Picker("", selection: $filter) { ForEach(["Installed", "TV apps", "Running", "System", "Disabled", "All"], id: \.self) { Text($0) } }.pickerStyle(.segmented)
-                        Menu("Sort: \(sort)") { ForEach(["Name", "Memory", "Storage", "Cache"], id: \.self) { s in Button(s) { sort = s } } }.frame(width: 120)
-                    }
-                    TextField("Search apps", text: $query).textFieldStyle(.roundedBorder)
-                }
                 List(apps, selection: $selected) { app in
                     HStack(spacing: 12) {
                         AppTile(name: app.name, package: app.package, size: 36)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(app.name).fontWeight(.medium).lineLimit(1)
-                            Text(disabledOnly ? (app.disabledReason ?? app.status) : app.package).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(caption(app)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer()
                         if app.running { Pill(text: bytes(Double(app.memoryKiB) * 1024), color: Tint.good) }
@@ -55,14 +69,13 @@ struct AppsView: View {
                     }.padding(.vertical, 3).tag(app.package)
                 }
                 .listStyle(.inset).scrollContentBackground(.hidden)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-                .overlay { if apps.isEmpty { Empty(title: disabledOnly ? "No disabled apps" : "No matching apps", symbol: "app.dashed") } }
+                .surface()
+                .overlay { if apps.isEmpty { Empty(title: m.appFilter == "Disabled" && query.isEmpty ? "No disabled apps" : "No matching apps", symbol: "app.dashed") } }
                 Text("\(apps.count) apps · inventory from \(m.report.inventoryTime?.formatted(date: .omitted, time: .shortened) ?? "—")").font(.caption).foregroundStyle(.secondary)
-            }.frame(minWidth: 360, maxWidth: 460)
+            }.frame(minWidth: 210, maxWidth: 400)
             if let app = m.report.apps.first(where: { $0.package == selected }) { AppDetail(app: app).id(app.package) }
-            else { Empty(title: "Select an app", symbol: "hand.point.left.fill", detail: "See its memory, storage and status, and manage it.").frame(maxWidth: .infinity, maxHeight: .infinity) }
+            else { Empty(title: "Select an app", symbol: "hand.point.left", detail: "See its memory, storage and status, and manage it.").frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
-        .onAppear { if selected == nil { selected = apps.first?.package } }
     }
 }
 
@@ -87,19 +100,23 @@ struct AppDetail: View {
         let plan = m.report.memoryPlan.first { $0.package == app.package }
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 16) {
-                    AppTile(name: app.name, package: app.package, size: 64)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(app.name).font(.title2.bold())
-                        Text(app.package).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-                        HStack {
-                            Pill(text: app.status, color: app.disabled ? Tint.warn : app.running ? Tint.good : .secondary)
-                            Pill(text: app.category, color: Tint.cpu)
-                            Pill(text: app.source, color: .secondary, symbol: "arrow.down.app")
+                VStack(alignment: .leading, spacing: 12) {
+                FitStack(alignment: .center) {
+                    HStack(spacing: 16) {
+                        AppTile(name: app.name, package: app.package, size: 52)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(app.name).font(.title2.bold())
+                            Text(app.package).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                         }
+                        Spacer(minLength: 0)
                     }
-                    Spacer()
                     if app.launchable && !app.disabled { Button { m.launch(app) } label: { Label("Open on TV", systemImage: "play.fill") }.buttonStyle(.borderedProminent).controlSize(.large) }
+                }
+                HStack {
+                    Pill(text: app.status, color: app.disabled ? Tint.warn : app.running ? Tint.good : .secondary)
+                    Pill(text: app.category)
+                    Pill(text: app.source, color: .secondary, symbol: "arrow.down.app")
+                }
                 }.card()
                 if app.disabled || !app.installedForUser {
                     VStack(alignment: .leading, spacing: 8) {
@@ -108,9 +125,11 @@ struct AppDetail: View {
                         Text(explainDisable).font(.callout).foregroundStyle(.secondary)
                         HStack {
                             if !app.installedForUser { Button("Restore for this user…") { m.pending = .app(.restore, app) }.buttonStyle(.borderedProminent) }
+                            else if app.systemLocked { Button("Open App info on TV") { m.openAppInfo(app, choose: "Enable") }.buttonStyle(.borderedProminent) }
                             else { Button("Enable app…") { m.pending = .app(.enable, app) }.buttonStyle(.borderedProminent) }
                         }.disabled(!m.editable)
-                        Text("Enabling can't unlock content that a streaming service restricts by region or subscription.").font(.caption).foregroundStyle(.tertiary)
+                        if app.systemLocked { Text("Android doesn't let TVScope enable an app that a system app turned off. Open its App info and choose Enable there with the remote, if the TV offers it.").font(.callout) }
+                        Text("Enabling can't unlock content that a streaming service restricts by region or subscription.").font(.caption).foregroundStyle(.secondary)
                     }.card()
                 } else if m.actions?.appNote(app.package) == "enabled-by-user" {
                     HStack {
@@ -119,7 +138,7 @@ struct AppDetail: View {
                         Button("Disable again…") { m.pending = .app(.redisable, app) }.disabled(!m.editable)
                     }.card()
                 }
-                HStack(alignment: .top, spacing: 14) {
+                FitStack {
                     VStack(alignment: .leading, spacing: 4) {
                         SectionTitle(title: "Storage")
                         Row(label: "App", value: bytes(app.appSize))
@@ -128,6 +147,7 @@ struct AppDetail: View {
                     }.card().frame(maxWidth: .infinity)
                     VStack(alignment: .leading, spacing: 4) {
                         SectionTitle(title: "Activity")
+                        Row(label: "Screen time", value: app.screenTime.map(screenTime) ?? "Not used", note: m.report.screenTimeSince.map { "Since " + when($0) })
                         Row(label: "Memory", value: app.running ? bytes(Double(app.memoryKiB) * 1024) : "Not running")
                         Row(label: "CPU", value: app.running ? fmt(app.cpu, "%", 0) : "—")
                         Row(label: "Memory status", value: plan?.reason ?? "—")
@@ -135,7 +155,7 @@ struct AppDetail: View {
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     SectionTitle(title: "Manage")
-                    if protected { Label("This is a core part of the TV. TVScope won't stop, clear or disable it.", systemImage: "lock.shield.fill").foregroundStyle(.secondary) }
+                    if protected { Label("This is a core part of the TV. TVScope won't stop, clear or disable it.", systemImage: "lock.shield").foregroundStyle(.secondary) }
                     manage("Clear cache", "trash", "Opens this app's App info on the TV; select Clear cache there. This firmware has no cache-only command over ADB.", enabled: app.installedForUser) { m.openAppInfo(app) }
                     manage("Force stop", "stop.circle", "Closes the app and its background work now.", enabled: allowed(.forceStop) && app.running) { m.pending = .app(.forceStop, app) }
                     if let plan, plan.verdict != .protected { manage("Free its memory", "wand.and.sparkles", "Stops only idle background processes. " + plan.reason + ".", enabled: true) { m.pending = .freeMemory([plan]) } }
@@ -162,7 +182,7 @@ struct AppDetail: View {
         switch app.disabledBy?.clean {
         case "com.sony.dtv.sonyselect": "Sony Select turns off partner apps that aren't offered in your TV's region or country setting."
         case "com.google.android.partnersetup": "Google's partner setup turned this off, usually because Google TV replaced it."
-        case "com.sony.dtv.preinstalledappfiltering": "Sony filters preinstalled apps by the country chosen during TV setup."
+        case "com.sony.dtv.preinappfiltering", "com.sony.dtv.preinstalledappfiltering": "Sony filters preinstalled apps by the country chosen during TV setup."
         default: !app.installedForUser ? "The app is on the TV but not installed for the main user. Restoring reuses the preinstalled copy." : "The firmware ships this app switched off."
         }
     }
@@ -179,7 +199,7 @@ struct AppDetail: View {
     }
 }
 
-struct FreeMemoryView: View {
+struct CleanUpView: View {
     @EnvironmentObject var m: Monitor
     @AppStorage("controlLevel") var levelRaw = ControlLevel.standard.rawValue
     @AppStorage("memoryExclusions") var exclusions = ""
@@ -194,14 +214,8 @@ struct FreeMemoryView: View {
         let chosen = plan.filter { selection.contains($0.package) }
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                TuneUpCards()
                 HStack(spacing: 20) {
-                    ZStack {
-                        Ring(value: v["Memory"], tint: Tint.level(v["Memory"]), width: 12)
-                        VStack(spacing: 0) {
-                            Text(fmt(v["Available MiB"], "", 0)).font(.system(size: 26, weight: .bold, design: .rounded)).monospacedDigit()
-                            Text("MB available").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }.frame(width: 130, height: 130)
                     VStack(alignment: .leading, spacing: 6) {
                         Text(recommended.isEmpty ? "Nothing needs freeing" : "\(recommended.count) idle app\(recommended.count == 1 ? "" : "s") can be cleared").font(.title2.bold())
                         Text(recommended.isEmpty ? "Your apps are either in use or already managed by Android. Android also frees idle apps by itself when memory runs low." : "About \(bytes(Double(recommended.map(\.kib).reduce(0, +)) * 1024)) is held by apps you aren't using.").foregroundStyle(.secondary)

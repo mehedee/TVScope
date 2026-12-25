@@ -34,6 +34,8 @@ enum ControlLevel: String, CaseIterable, Identifiable {
     @Published var paused = false
     @Published var online = false
     @Published var notice = ""
+    /// The list shown on All Apps. Kept here so Home can open the disabled apps directly.
+    @Published var appFilter = "Installed"
     @Published var pending: Change?
     @Published var changes = [String]()
     @Published var refresh = true
@@ -59,6 +61,7 @@ enum ControlLevel: String, CaseIterable, Identifiable {
     private var lastUptime: Double?
     private var wifiUp: Bool?
     private var seenEvents = Set<String>()
+    private var eventsRead = false
     private var lowStorageNotified = false
 
     init(id: String, fleet: Fleet? = nil) { self.id = id; self.fleet = fleet }
@@ -130,7 +133,7 @@ enum ControlLevel: String, CaseIterable, Identifiable {
                     status = "Reconnecting · " + error.localizedDescription
                     health?.record(Sample(), online: false)
                     if failures >= 3 {
-                        status = report.val("power", "mWakefulness=") == "Asleep" ? "TV in standby · Wake it from Power" : "Offline · reconnecting"
+                        status = report.val("power", "mWakefulness=") == "Asleep" ? "TV in standby · Wake it from Remote" : "Offline · reconnecting"
                         if let address = connectedAddress { _ = try? await Bridge.run(["connect", address], timeout: 6) }
                         if failures >= 40 { status = "Offline · reconnect from Devices"; return }
                         try? await Task.sleep(for: .seconds(5))
@@ -157,15 +160,13 @@ enum ControlLevel: String, CaseIterable, Identifiable {
             }
             wifiUp = connected
         }
-        let first = seenEvents.isEmpty
-        for line in r.events where line.contains("am_crash") || line.contains("am_anr") {
-            guard seenEvents.insert(line).inserted, !first else { continue }
-            let app = line.words.dropFirst(3).first.map { AppInfo.friendlyName($0.packagePart) } ?? "An app"
-            let kind = line.contains("am_crash") ? "crash" : "anr"
-            health?.event(kind, "\(app) \(kind == "crash" ? "crashed" : "stopped responding")")
-            Notifier.post("crash", "\(app) \(kind == "crash" ? "crashed" : "stopped responding") on \(tv?.name ?? "the TV")", "See Event Log in TVScope.")
+        for e in r.events.reversed() where e.isProblem && seenEvents.insert(e.id).inserted {
+            let what = "\(e.name.isEmpty ? "An app" : e.name) \(e.kind == .crash ? "crashed" : "stopped responding")"
+            health?.logged(e.kind == .crash ? "crash" : "anr", what, at: e.date)
+            // Problems from before TVScope connected go on the timeline without a notification.
+            if eventsRead { Notifier.post("crash", "\(what) on \(tv?.name ?? "the TV")", "See Event Log in TVScope.") }
         }
-        if first { for line in r.events { seenEvents.insert(line) } }
+        if r.fields["events"] != nil { eventsRead = true }
         let limit = UserDefaults.standard.object(forKey: "notifyStorageGB") as? Double ?? 0.5
         if let free = v["Storage free"] {
             if free < limit, !lowStorageNotified {
@@ -194,12 +195,18 @@ enum ControlLevel: String, CaseIterable, Identifiable {
         if !redisabled.isEmpty { notice = "Firmware disabled \(redisabled.map(AppInfo.friendlyName).joined(separator: ", ")) again after you enabled it." }
     }
 
+    /// CPU averaged over the last ten samples (about 30 s), so one short spike doesn't raise a warning.
+    var recentCPU: Double? {
+        let list = history.suffix(10).compactMap { $0.values["CPU"] }
+        return list.isEmpty ? nil : list.reduce(0, +) / Double(list.count)
+    }
+
     func checkAlerts() {
         let defaults = UserDefaults.standard
         var out = [String]()
         for (key, base) in [("CPU", 85.0), ("Memory", 85.0), ("Wi-Fi", -75.0)] {
             let limit = defaults.object(forKey: "limit" + key) as? Double ?? base
-            guard let v = values[key], key == "Wi-Fi" ? v <= limit : v >= limit else { continue }
+            guard let v = key == "CPU" ? recentCPU : values[key], key == "Wi-Fi" ? v <= limit : v >= limit else { continue }
             out.append(key == "Wi-Fi" ? "Weak Wi-Fi \(Int(v)) dBm" : "\(key) \(Int(v))%")
         }
         // Swap is a small zRAM area that is normally full; only heavy paging is worth a warning.
@@ -257,9 +264,9 @@ enum ControlLevel: String, CaseIterable, Identifiable {
         Task { await send("monkey -p \(app.package) -c android.intent.category.LEANBACK_LAUNCHER 1", done: "Opening \(app.name) on the TV.") }
     }
     /// Cache-only clearing has no shell command on this firmware; the TV's App info screen has a Clear cache button.
-    func openAppInfo(_ app: AppInfo) {
+    func openAppInfo(_ app: AppInfo, choose button: String = "Clear cache") {
         guard app.package.isPackage else { return }
-        Task { await send("am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:\(app.package)", done: "Opened \(app.name) App info on the TV. Choose Clear cache there.") }
+        Task { await send("am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:\(app.package)", done: "Opened \(app.name) App info on the TV. Choose \(button) there.") }
     }
     func loadDetail(_ app: AppInfo) {
         guard let adb = bridge, app.package.isPackage, appDetail[app.package] == nil else { return }

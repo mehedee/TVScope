@@ -39,6 +39,44 @@ struct TaskRow: Identifiable, Equatable {
         }
     }
 }
+/// "3:46 PM" today, "Thu 10:07 PM" within a week, otherwise the date.
+func when(_ date: Date) -> String {
+    if Calendar.current.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
+    return abs(date.timeIntervalSinceNow) < 6 * 86400 ? date.formatted(.dateTime.weekday().hour().minute()) : date.formatted(date: .abbreviated, time: .shortened)
+}
+
+/// One line of Android's event log.
+struct LogEvent: Identifiable, Equatable {
+    enum Kind: String, CaseIterable { case crash = "am_crash", freeze = "am_anr", lowMemory = "am_low_memory", stopped = "am_kill", closed = "am_proc_died", started = "am_proc_start" }
+    /// The log line itself, which is stable between reads.
+    let id: String
+    let date: Date
+    let kind: Kind
+    let package: String
+    let reason: String
+    var name: String { package.packagePart.isPackage ? AppInfo.friendlyName(package.packagePart) : package }
+    var isProblem: Bool { kind == .crash || kind == .freeze }
+
+    init?(_ line: String, date: Date) {
+        let w = line.split(separator: " ", maxSplits: 4).map(String.init)
+        guard w.count > 2, let kind = Kind(rawValue: w[2]) else { return nil }
+        id = line; self.date = date; self.kind = kind
+        package = w.count > 3 ? w[3] : ""
+        reason = w.count > 4 ? Self.explain(w[4].clean) : ""
+    }
+    static func explain(_ reason: String) -> String {
+        if let seconds = reason.match(#"(?<=^empty for )[0-9]+"#).flatMap(Double.init) { return "Idle for " + (seconds < 3600 ? "\(Int(seconds / 60)) min" : uptime(seconds / 3600)) }
+        if reason == "kill background" { return "Idle app freed on request" }
+        return reason
+    }
+    /// Seconds into a leap year for "12-25 15:17:18.083"; only differences between two stamps are used.
+    static func stamp(_ line: String) -> Double? {
+        let n = line.split(whereSeparator: { "-: ".contains($0) }).prefix(5).compactMap { Double($0) }
+        guard n.count == 5, (1...12).contains(n[0]), (1...31).contains(n[1]) else { return nil }
+        let days = [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335][Int(n[0]) - 1]
+        return ((Double(days) + n[1]) * 24 + n[2]) * 3600 + n[3] * 60 + n[4]
+    }
+}
 struct Sample: Identifiable {
     let id = UUID()
     var time = Date()
@@ -83,7 +121,14 @@ struct Report {
     }
     var home: String { self["home"].contains("/") ? self["home"].components(separatedBy: "/")[0] : missing }
     var blocked: [String] { self["blocked"].lines }
-    var events: [String] { self["events"].lines.filter { $0.contains("am_") }.reversed() }
+    /// App starts, stops, crashes and freezes from Android's log, newest first.
+    var events = [LogEvent]()
+    var nowPlaying: NowPlaying?
+    /// Seconds each app was on screen since `screenTimeSince`.
+    var screenTime = [String: Double]()
+    var screenTimeSince: Date?
+    /// How far back the TV's log reaches.
+    var eventsSince: Date?
 
     // MARK: Hardware
     var cpuCore: String {
@@ -113,9 +158,28 @@ struct Report {
         for (k, v) in parts { fields[k] = v.joined(separator: "\n") }
         if parts["bt"] != nil { lastDetails = Date() }
         if parts["packages"] != nil { inventoryTime = Date() }
+        if parts["events"] != nil { updateEvents() }
+        if parts["usage"] != nil { updateScreenTime() }
         updateCounters()
         if parts["ps"] != nil || parts["pss"] != nil { taskTime = Date(); updateProcesses() }
         else { finalize() }
+    }
+
+    /// Log times have no year and use the TV's clock, so they are placed by their age against that same clock.
+    mutating func updateEvents(now: Date = Date()) {
+        let clock = self["eventclock"].lines
+        guard let tvNow = clock.first.flatMap({ LogEvent.stamp($0) }) else { events = []; eventsSince = nil; return }
+        func date(_ line: String) -> Date? {
+            guard let t = LogEvent.stamp(line) else { return nil }
+            let age = tvNow - t
+            // Later than the TV's clock means last year: the log spans New Year.
+            return now.addingTimeInterval(-(age < -86400 ? age + 366 * 86400 : max(age, 0)))
+        }
+        eventsSince = clock.count > 1 ? date(clock[1]) : nil
+        events = self["events"].lines.compactMap { line in date(line).flatMap { LogEvent(line, date: $0) } }.sorted { $0.date > $1.date }
+        // Android logs a "died" line right after each stop; it adds nothing to the stop and its reason.
+        let stops = Dictionary(grouping: events.filter { $0.kind == .stopped }, by: \.package)
+        events.removeAll { e in e.kind == .closed && stops[e.package]?.contains { (0..<5).contains(e.date.timeIntervalSince($0.date)) } == true }
     }
 
     /// Recomputes derived collections and the memory split. Called after every ingest.
@@ -198,6 +262,7 @@ struct Report {
             if line.hasPrefix("package=") { app = String(line.dropFirst(8)) }
             if line == "active=true" { active.insert(app) }
         }
+        nowPlaying = NowPlaying.parse(self["media"].lines, foreground: foreground)
         var pss = [Int: Int](), owners = [Int: String](), groups = [Int: String](), cpu = [Int: Double]()
         var heading: String?
         for row in self["pss"].lines {

@@ -168,27 +168,35 @@ final class Once: @unchecked Sendable {
 
 /// The Mac's client certificate for the Google TV Remote protocol, kept in the login Keychain.
 enum RemoteCredential {
-    // Pre-rename name, kept so TVs paired with TV-Monitor stay paired.
-    static let service = "TV-Monitor Google TV Remote"
+    static let service = "TVScope Google TV Remote"
     struct Stored: Codable { var p12: Data; var password: String; var modulus: String }
 
-    static func load() -> Stored? {
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "client", kSecReturnData as String: true]
+    /// Falls back to the entry saved before the rename and copies it to the new name. The old entry stays, so the previous version keeps its pairing.
+    static func load(service: String = service, old: String = OldName.keychainService) -> Stored? {
+        if let stored = read(service) { return stored }
+        guard let stored = read(old) else { return nil }
+        try? save(stored, service: service)
+        return stored
+    }
+    private static func query(_ service: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "client"]
+    }
+    private static func read(_ service: String) -> Stored? {
         var out: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        guard SecItemCopyMatching(query(service).merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
         return try? JSONDecoder().decode(Stored.self, from: data)
     }
-    static func save(_ stored: Stored) throws {
+    static func save(_ stored: Stored, service: String = service) throws {
         let data = try JSONEncoder().encode(stored)
-        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "client"]
-        SecItemDelete(base as CFDictionary)
-        var add = base; add[kSecValueData as String] = data; add[kSecAttrLabel as String] = service
+        SecItemDelete(query(service) as CFDictionary)
+        var add = query(service); add[kSecValueData as String] = data; add[kSecAttrLabel as String] = service
         let status = SecItemAdd(add as CFDictionary, nil)
         guard status == errSecSuccess else { throw Failure("Couldn't save the remote certificate to the Keychain (\(status)).") }
     }
-    static func remove() {
-        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "client"] as CFDictionary)
-        UserDefaults.standard.removeObject(forKey: "googlePaired")
+    static func remove(service: String = service, old: String = OldName.keychainService, defaults: UserDefaults = .standard) {
+        SecItemDelete(query(service) as CFDictionary)
+        SecItemDelete(query(old) as CFDictionary)
+        defaults.removeObject(forKey: "googlePaired")
     }
 
     /// Creates a self-signed RSA certificate with the system's openssl, once per Mac.

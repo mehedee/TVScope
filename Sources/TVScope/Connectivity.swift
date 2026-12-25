@@ -18,9 +18,9 @@ struct InputDevice: Identifiable {
         }
     }
     var symbol: String {
-        if name.contains("ir_events") { return "av.remote.fill" }
-        if name.contains("pad_events") { return "button.horizontal.top.press.fill" }
-        if name.contains("search") || name.contains("Mic") { return "mic.fill" }
+        if name.contains("ir_events") { return "av.remote" }
+        if name.contains("pad_events") { return "button.horizontal.top.press" }
+        if name.contains("search") || name.contains("Mic") { return "mic" }
         if external { return "dot.radiowaves.left.and.right" }
         return "keyboard"
     }
@@ -76,6 +76,11 @@ struct SignalBars: View {
 }
 
 struct WiFiView: View {
+    static func share(_ part: Double?, of sent: Double?) -> String {
+        guard let part, let sent, sent + part > 0 else { return missing }
+        let percent = part / (sent + part) * 100
+        return part > 0 && percent < 0.01 ? "Under 0.01%" : fmt(percent, "%", percent < 1 ? 2 : 1)
+    }
     @EnvironmentObject var m: Monitor
     @State var test: String?
     @State var testing = false
@@ -88,7 +93,7 @@ struct WiFiView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(r.ssid == missing ? "Wi-Fi" : r.ssid).font(.title.bold())
                         HStack {
-                            Pill(text: r.wifiState, color: r.wifiState == "Connected" ? Tint.good : Tint.warn)
+                            Pill(text: r.wifiState, color: r.wifiState == "Connected" ? Tint.good : r.wifiState == "Not reported" ? .secondary : Tint.warn)
                             Pill(text: r.signal + " signal", color: (v["Wi-Fi"] ?? -100) >= -65 ? Tint.good : Tint.warn, symbol: "wifi")
                             Pill(text: r.band, color: Tint.network, symbol: "antenna.radiowaves.left.and.right")
                         }
@@ -105,24 +110,19 @@ struct WiFiView: View {
                         Row(label: "Link speed", value: fmt(v["Link Mbps"], " Mbps", 0), note: "The router-to-TV radio rate; real throughput is usually about half.")
                         Row(label: "Wi-Fi generation", value: r.wifiStandard)
                         Row(label: "Band and channel", value: r.band)
-                        Row(label: "Frequency", value: r.val("wifi", "Frequency:"))
                         Row(label: "TV address", value: m.tv?.address.components(separatedBy: ":").first ?? missing)
-                        if r.band.hasPrefix("2.4") { Label("2.4 GHz is slower and more crowded. If your router offers 5 GHz, connect the TV to it for 4K streaming.", systemImage: "lightbulb.fill").font(.callout).foregroundStyle(Tint.warn) }
+                        if r.band.hasPrefix("2.4") { Label("2.4 GHz is slower and more crowded. If your router offers 5 GHz, connect the TV to it for 4K streaming.", systemImage: "lightbulb").font(.callout).foregroundStyle(Tint.warn) }
                     }.card().frame(maxWidth: .infinity)
                     VStack(alignment: .leading, spacing: 6) {
                         SectionTitle(title: "Reliability")
-                        Row(label: "Packets sent", value: fmt(r.wifiCounter("successfulTxPackets"), "", 0))
-                        Row(label: "Packets received", value: fmt(r.wifiCounter("successfulRxPackets"), "", 0))
-                        Row(label: "Resent", value: fmt(r.wifiCounter("retriedTxPackets"), "", 0), note: "Some retries are normal. A high share means interference.")
-                        Row(label: "Lost", value: fmt(r.wifiCounter("lostTxPackets"), "", 0))
+                        let sent = r.wifiCounter("successfulTxPackets"), resent = r.wifiCounter("retriedTxPackets"), lost = r.wifiCounter("lostTxPackets")
+                        Row(label: "Resent", value: WiFiView.share(resent, of: sent), note: "Share of sends that were repeats. Some are normal; a high share means interference.")
+                        Row(label: "Lost", value: WiFiView.share(lost, of: sent), note: resent == 0 && lost == 0 ? "This TV counts none at all, so its Wi-Fi driver may not report them." : nil)
                         Row(label: "Total received since boot", value: fmt(v["Received GiB"], " GB", 2))
                         Row(label: "Total sent since boot", value: fmt(v["Sent GiB"], " GB", 2))
+                        TechnicalDetails(pairs: ["successfulTxPackets", "successfulRxPackets", "retriedTxPackets", "lostTxPackets"].map { ($0, fmt(r.wifiCounter($0), "", 0)) } + [("Frequency", r.val("wifi", "Frequency:"))])
                     }.card().frame(maxWidth: .infinity)
                 }
-                VStack(alignment: .leading, spacing: 10) {
-                    SectionTitle(title: "Signal history", subtitle: "dBm")
-                    TrendChart(history: m.history, keys: [("Wi-Fi", Tint.network)], height: 120, unit: "")
-                }.card()
                 VStack(alignment: .leading, spacing: 10) {
                     SectionTitle(title: "Traffic", subtitle: "Mbps · Wi-Fi and Ethernet combined, includes this monitor")
                     TrendChart(history: m.history, keys: [("Download", Tint.network), ("Upload", Tint.upload)], height: 140, unit: "")
@@ -130,6 +130,10 @@ struct WiFiView: View {
                         Label("Download " + fmt(v["Download"], " Mbps"), systemImage: "circle.fill").foregroundStyle(Tint.network)
                         Label("Upload " + fmt(v["Upload"], " Mbps"), systemImage: "circle.fill").foregroundStyle(Tint.upload)
                     }.font(.caption).labelStyle(DotLabel())
+                }.card()
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionTitle(title: "Signal history", subtitle: "dBm")
+                    TrendChart(history: m.history, keys: [("Wi-Fi", Tint.network)], height: 120, unit: "")
                 }.card()
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -178,10 +182,10 @@ struct BluetoothView: View {
         let r = m.report
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 14) {
-                    StatTile(title: "Bluetooth", value: Explanation.value("state", r.val("bt", "state:")) == "ON" ? "On" : Explanation.value("state", r.val("bt", "state:")).capitalized, caption: r.bluetoothState, symbol: "dot.radiowaves.left.and.right", tint: Tint.cpu)
-                    StatTile(title: "Paired devices", value: fmt(m.values["Bonded"], "", 0), caption: "Remembered by the TV; they may be switched off", symbol: "link", tint: Tint.memory)
-                    StatTile(title: "Remote", value: r.remoteSummary, caption: "Battery level isn't reported by this TV over ADB", symbol: "av.remote.fill", tint: Tint.network)
+                EqualHeightRow {
+                    StatTile(title: "Bluetooth", value: Explanation.value("state", r.val("bt", "state:")) == "ON" ? "On" : r.val("bt", "state:") == missing ? missing : Explanation.value("state", r.val("bt", "state:")).capitalized, caption: r.bluetoothState, symbol: "dot.radiowaves.left.and.right")
+                    StatTile(title: "Paired devices", value: fmt(m.values["Bonded"], "", 0), caption: "Remembered by the TV; they may be switched off", symbol: "link")
+                    StatTile(title: "Remote", value: r.remoteSummary, caption: "Battery level isn't reported by this TV over ADB", symbol: "av.remote")
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     SectionTitle(title: "Input devices", subtitle: "remotes, buttons and voice")
@@ -204,14 +208,18 @@ struct BluetoothView: View {
                     }
                 }.card()
                 VStack(alignment: .leading, spacing: 6) {
-                    SectionTitle(title: "Audio codecs", subtitle: "what Bluetooth headphones can use")
-                    ForEach(["SBC", "AAC", "aptX", "aptX HD", "LDAC"], id: \.self) { codec in
-                        let raw = r.val("bt", codec + ":")
-                        if raw != missing { Row(label: codec, value: Explanation.value(codec, raw)) }
-                    }
-                    Text("Priority shows the TV's preference when a headset supports several codecs. Disabled codecs are never used.").font(.caption).foregroundStyle(.secondary)
+                    SectionTitle(title: "Bluetooth audio")
                     Row(label: "Headphone audio playing", value: r.val("bt", "A2DP active:") == "Yes" ? "Yes" : "No")
                     Row(label: "Maximum audio devices", value: r.val("bt", "MaxConnectedAudioDevices:"))
+                    DisclosureGroup("Audio codecs") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(["SBC", "AAC", "aptX", "aptX HD", "LDAC"], id: \.self) { codec in
+                                let raw = r.val("bt", codec + ":")
+                                if raw != missing { Row(label: codec, value: Explanation.value(codec, raw)) }
+                            }
+                            Text("Priority shows the TV's preference when a headset supports several codecs. Disabled codecs are never used.").font(.caption).foregroundStyle(.secondary)
+                        }.padding(.top, 6)
+                    }.font(.callout)
                     TechnicalDetails(pairs: r["bt"].lines.map { l in let p = l.split(separator: ":", maxSplits: 1); return (String(p.first ?? ""), p.count > 1 ? String(p[1]).clean : "") })
                 }.card()
             }.padding(.bottom, 20)

@@ -1,10 +1,10 @@
-# TVScope 0.4.0
+# TVScope 0.5.0
 
 **A native macOS control centre for Android TV and Google TV.** Monitor health, control the TV from your Mac's keyboard and trackpad, play links and files on the big screen, manage apps, free memory, schedule standby, and keep a long-term health history, all over your home network with nothing installed on the TV.
 
 Built and tested with a Sony BRAVIA KD-50X80K (Android 12, Google TV). Works with other Android TV / Google TV sets that allow network debugging: Sony, Hisense (Android/Google TV models), TCL, Philips, Xiaomi, Haier, Sharp, Skyworth, NVIDIA Shield, Chromecast with Google TV and others. VIDAA, Tizen, webOS and Roku TVs are not Android and are not supported.
 
-Formerly **TV-Monitor**. Settings, history and TV pairing carry over; quit and delete the old `TV-Monitor.app` after installing TVScope.
+Upgrading from 0.4.0 or earlier: settings, history and TV pairing carry over. macOS asks again for notification and local network access, **Open at login** has to be turned on again, and any older copy of the app under its previous name should be quit and deleted.
 
 ---
 
@@ -12,7 +12,7 @@ Formerly **TV-Monitor**. Settings, history and TV pairing carry over; quit and d
 
 | | Feature | What you get |
 |---|---|---|
-| 📊 | **Live dashboard** | CPU, memory, Wi-Fi and network tiles with live charts, a plain-language *TV health* checklist, busiest apps and an at-a-glance panel. |
+| 📊 | **Live dashboard** | What is playing, a one-line health verdict that opens into the full checklist, CPU, memory, Wi-Fi and storage tiles, and a live activity chart. |
 | 🩺 | **Health Timeline** | Per-minute history for 24 hours or 7 days: CPU, memory and Wi-Fi charts with restarts, Wi-Fi drops, crashes, low storage and app updates marked on the timeline. Saves a weekly HTML health report. |
 | 🎮 | **Trackpad & keyboard remote** | Click the trackpad area to capture the pointer, then move to navigate, click for OK, hold for long-press, right-click for Back, scroll with two fingers, pinch or rotate for volume, and two-finger double-tap for Home. A full-window mode is available. ⌃⌘ + arrows, Return, Delete, H, Space and ± work from anywhere in the app. |
 | ⚡️ | **Fast key delivery** | Keys travel over a persistent ADB shell (about 2× faster than one process per key) or over the **Google TV Remote protocol** after a one-time on-screen code. Bursts are merged and capped so the TV never lags behind your swipes. Live latency is shown per key. |
@@ -20,14 +20,15 @@ Formerly **TV-Monitor**. Settings, history and TV pairing carry over; quit and d
 | 📦 | **APK install** | Drop an `.apk` on Play on TV to see its package, version, size, whether it's made for TV and its sensitive permissions, then install or update it after confirming. |
 | 🚀 | **Launcher** | Search every app on the TV, open it with Return, pin favourites and open App info. |
 | ⏰ | **Schedules** | Standby, Wake, Free idle apps or Tune-up at set times and days, per TV. Each run is logged and can notify you. |
-| 🧹 | **Tune-up** | One click clears every app's temporary cache, stops idle cached apps, and reports measured memory and storage before and after. |
-| 🧠 | **Free Up Memory** | Uses Android's own memory classes (OOM groups) to suggest only idle apps. Anything on screen, playing media, running a service or core to Android is protected. |
-| 🗂 | **App manager** | Friendly names and categories (Your app, Sony/Hisense/TCL… app, System app), sizes (app, data, cache), sources, running state, force stop, clear data, disable/enable, and App info for cache clearing. **Disabled Apps** explains who disabled each app (Sony Select, region filtering…) and notices when firmware disables an app again. **App Updates** lists version changes as they happen. |
+| ▶️ | **Now Playing** | Home leads with the app and title on the TV, whether it is playing or paused, and the volume, with play/pause and volume buttons. |
+| 🧹 | **Clean Up** | *Tune-up:* one click clears every app's temporary cache, stops idle cached apps, and reports measured memory and storage before and after. |
+| 🧠 | **Clean Up: memory** | Uses Android's own memory classes (OOM groups) to suggest only idle apps. Anything on screen, playing media, running a service or core to Android is protected. |
+| 🗂 | **App manager** | Friendly names and categories (Your app, Sony/Hisense/TCL… app, System app), sizes (app, data, cache), sources, running state, force stop, clear data, disable/enable, and App info for cache clearing. **Screen time** per app, as counted by Android. The **Disabled** list explains who disabled each app (Sony Select, region filtering…) and notices when firmware disables an app again. Android blocks ADB from enabling apps that a system app turned off; for those it opens App info on the TV instead. **App Updates** lists version changes as they happen. |
 | 🎛 | **TV Settings** | Animation speed, font size, sound effects, screen saver, sleep timers and HDMI control (CEC, auto power-off, soundbar audio). Each change is checked before and after, the original value is saved, and **Backup & Restore** saves all settings to a file and restores them later or on another TV. |
-| 🔌 | **Power** | Wake (ADB or Wake-on-LAN), standby and restart, with what the TV supports for remote power-on. |
+| 🔌 | **Power** | Wake (ADB or Wake-on-LAN), standby and restart on the Remote page. System Info shows what the TV supports for remote power-on. |
 | 📶 | **Wi-Fi & Network** | Network name, signal bars, band and channel, Wi-Fi standard, link speed, reliability counters, routes and a ping test. |
 | 🎧 | **Bluetooth & Remotes** | Paired devices, codecs explained in plain words, connected remotes and input devices (IR, Bluetooth, keyboard). |
-| 🖥 | **CPU, Memory, Processes, Storage** | Processor and GPU model, per-core load and clocks, memory split into *apps in use / idle apps / Android & hardware / free*, a calm/light/heavy **memory paging** indicator (a full compressed swap is normal), per-process detail, and the largest apps by app, data and cache size. |
+| 🖥 | **CPU & Processes, Memory, Storage** | Processor and GPU model, per-core load and clocks, memory split into *apps in use / idle apps / Android & hardware / free*, a calm/light/heavy **memory paging** indicator (a full compressed swap is normal), per-process detail, and the largest apps by app, data and cache size. |
 | ✨ | **BRAVIA & Display** | Panel and menu resolution, refresh rate, HDR formats, HDMI/eARC and sound output. On Sony TVs this page is *BRAVIA & Display*, with BRAVIA Sync, model notes and Sony TV app rendering stats. **On other brands, BRAVIA-only items are hidden** and the page becomes *Display & Sound*. |
 | 📸 | **Screen Capture** | Screenshot the TV to copy or save, or record 5 s – 3 min of the screen (the file is removed from the TV after copying). |
 | 📋 | **System Info, Event Log, All Readings** | Hardware and software summary, recent crashes, freezes and app starts, and every reading with a plain-language explanation next to the raw value. |
@@ -35,7 +36,7 @@ Formerly **TV-Monitor**. Settings, history and TV pairing carry over; quit and d
 | 🔔 | **Menu bar & notifications** | A menu bar glyph with CPU, mini remote, standby/wake and TV switcher. Mac notifications for restarts, lost Wi-Fi, crashes, low storage, schedules and weekly reports (each kind can be turned off and is limited to one every 30 minutes). Keeps watching in the background when the window is closed; optional **Open at login** and hide-from-Dock. |
 | 🎹 | **Mac media keys** | Optional: the Mac's play/pause and skip keys control the TV. |
 | 🗣 | **Shortcuts & Siri** | *Get TV Status*, *Wake TV*, *Put TV in Standby*, *Press TV Remote Button* and *Play Link on TV* actions, ready in the Shortcuts app. |
-| 🎨 | **Native, smooth design** | SwiftUI with materials, rounded cards, a live glow that follows the display's refresh rate (ProMotion-aware), off-main-thread parsing, light and dark mode, and a *Reduce motion* setting. New app icon, DMG volume icon and a template menu bar glyph. |
+| 🎨 | **Native, smooth design** | Seven places in the sidebar with related pages as tabs, a **remote panel** you can keep beside any page (⌥⌘R), and ⌘K to find a page. SwiftUI with Mac glass in the sidebar and toolbar, flat cards, colours checked for contrast in light and dark, a one-line verdict on Home, off-main-thread parsing, light and dark mode, and a *Reduce motion* setting. New app icon, DMG volume icon and a template menu bar glyph. |
 
 ---
 
@@ -60,7 +61,7 @@ On the TV: **Settings → System → About → Android TV OS build** (press OK s
 * **Every change asks first**, re-verifies that it's talking to the same TV, re-reads state, and reads the result back. Android refusals are reported as failures.
 * **TV identity:** each TV is recognised by a one-way SHA-256 fingerprint of its serial number (or Android ID when the serial is hidden), so an IP address change never sends controls to the wrong TV.
 * **Control level** (Settings → Control): *Standard* manages only apps you installed. *Advanced* adds stopping system apps and freeing idle system components. *Expert* adds disabling and clearing data of system apps. Core Android, the launcher, the keyboard, Play Services and TV settings are always protected.
-* **Free Up Memory / Tune-up** only stop idle (cached) processes with `am kill`, and clear caches with `pm trim-caches`. App data is never cleared by these.
+* **Clean Up** (Tune-up and freeing memory) only stops idle (cached) processes with `am kill`, and clears caches with `pm trim-caches`. App data is never cleared by it.
 * **Clear cache** for a single app opens the TV's App info screen, because this firmware has no cache-only shell command. *Clear data* is a separate, clearly destructive action.
 * **Schedules** are confirmed when you create them, run without prompting at their time, and are logged.
 * **APK installs** show sensitive permissions and need confirmation; only install apps you trust.
@@ -68,7 +69,7 @@ On the TV: **Settings → System → About → Android TV OS build** (press OK s
 
 ## Privacy
 
-Everything stays on your Mac and your network. CSV export contains only numeric readings (no network name, addresses, logs or account data). Health history is stored per TV in `~/Library/Application Support/TVScope/`. Weekly reports contain readings and events only, with no addresses or network names. The Event Log shows lifecycle events only; raw log messages are never stored.
+Everything stays on your Mac and your network. Titles and screen time are only shown live: they are never saved, exported or added to reports. CSV export contains only numeric readings (no network name, addresses, logs or account data). Health history is stored per TV in `~/Library/Application Support/TVScope/`. Weekly reports contain readings and events only, with no addresses or network names. The Event Log shows lifecycle events only; raw log messages are never stored.
 
 ## Brand support
 
